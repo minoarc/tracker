@@ -402,6 +402,9 @@ export function chooseGrid(noteTicks, tpb) {
   if (!noteTicks.length) return { tpr: Math.max(1, tpb / 4 | 0), phase: 0, on: 1 };
   const cands = new Set([1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48]);
   for (let d = 1; d <= tpb; d++) if (tpb % d === 0) cands.add(d);
+  // with enough notes, any grid up to 64 ticks (a driver's own step, 7 frames say), not only these:
+  // a few notes could fit an odd one by chance
+  if (noteTicks.length >= 64) for (let d = 1; d <= 64; d++) cands.add(d);
   let best = { tpr: 1, phase: 0, on: 1 };
   for (const d of [...cands].sort((a, b) => b - a)) {
     const counts = new Map();

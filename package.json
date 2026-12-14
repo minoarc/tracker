@@ -11,6 +11,7 @@
     "serve": "node scripts/serve.mjs",
     "midi2rsng": "node converters/midi2rsng.js",
     "mod2rsng": "node converters/mod2rsng.js",
-    "sid2rsng": "node converters/sid2rsng.js"
+    "sid2rsng": "node converters/sid2rsng.js",
+    "vgm2rsng": "node converters/vgm2rsng.js"
   }
 }

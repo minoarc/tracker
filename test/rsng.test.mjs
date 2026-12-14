@@ -23,7 +23,9 @@
 //      bytes;
 //   11. the emulated 6510 and C64, and SID tunes made here (a PSID, the same
 //      music as an RSID on a raster interrupt, a PSID with samples through the
-//      volume register): their notes, loop, samples and the converter.
+//      volume register): their notes, loop, samples and the converter;
+//   12. a VGM log made here (FM notes, a square, DAC samples, a loop point),
+//      plain and gzipped: its notes, grid, loop, samples and the converter.
 
 import fs from 'fs';
 import path from 'path';
@@ -578,6 +580,63 @@ let modBytes = null, modBest = null;
     execFileSync(process.execPath, [path.join(WEB, 'converters', 'sid2rsng.js'), path.join(tmp, 't.sid'), '-o', path.join(tmp, 't.rsng')], { stdio: 'pipe' });
     const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 't.rsng'))).buffer);
     check(json(moduleNotes(cli, 3000)) === json(moduleNotes(pb, 3000)) && cli.name === 'Test tune' && cli.auth === 'Tester', 'sid2rsng.js: the same song from the command line');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+// 12. a VGM log of Mega Drive music, made here
+{
+  const colNotes = (s, ch, n) => s.patterns[s.order[0]].cells[ch].map((c, r) => (c && c.note !== null ? `${r}:${c.note}` : null)).filter(Boolean).slice(0, n);
+  const YM = 7670453, fnumOf = (hz, block) => Math.round(hz * 144 * 2097152 / (YM * (1 << block)));
+  const notes = [261.6256, 329.6276, 391.9954, 523.2511].map((hz) => fnumOf(hz, 4));
+  const cmd = [], w = (...b) => cmd.push(...b), ym = (r, v) => w(0x52, r, v), wait = (n) => w(0x61, n & 0xFF, n >> 8);
+  const ramp = Array.from({ length: 64 }, (_, k) => (128 + Math.round(100 * Math.sin(k / 3))) & 0xFF);
+  w(0x67, 0x66, 0x00, 64, 0, 0, 0, ...ramp);            // the DAC's sample data
+  ym(0xB0, 7);                                          // channel 1: algorithm 7, all four operators heard
+  for (let slot = 0; slot < 4; slot++) { ym(0x30 + 4 * slot, 1); ym(0x40 + 4 * slot, slot === 3 ? 0 : 127); ym(0x50 + 4 * slot, 31); ym(0x60 + 4 * slot, 0); ym(0x80 + 4 * slot, 0x0F); }
+  ym(0xB4, 0xC0); ym(0x2B, 0x80);                       // both speakers; the DAC on
+  w(0x50, 0x80 | (428 & 15), 0x50, 428 >> 4, 0x50, 0x90);   // the first square: a note, full volume
+  const loopAt = 0x40 + cmd.length;
+  for (let f = 0; f < 16; f++) {
+    let used = 0;
+    if (f % 4 === 0) { const n = notes[f / 4]; ym(0x28, 0x00); ym(0xA4, (4 << 3) | (n >> 8)); ym(0xA0, n & 0xFF); ym(0x28, 0xF0); }
+    if (f % 8 === 0) { w(0xE0, 0, 0, 0, 0); for (let k = 0; k < 64; k++) w(0x84); used = 256; }
+    wait(735 - used);
+  }
+  w(0x66);
+  const h = new Uint8Array(0x40), hd = new DataView(h.buffer);
+  h.set(Buffer.from('Vgm '), 0); hd.setUint32(8, 0x150, true); hd.setUint32(0x0C, 3579545, true); hd.setUint32(0x18, 16 * 735, true);
+  hd.setUint32(0x1C, loopAt - 0x1C, true); hd.setUint32(0x20, 16 * 735, true); hd.setUint32(0x24, 60, true);
+  hd.setUint32(0x2C, YM, true); hd.setUint32(0x34, 0x0C, true);
+  const V = new Uint8Array(0x40 + cmd.length); V.set(h); V.set(cmd, 0x40);
+  hd.setUint32(4, V.length - 4, true); V.set(h.subarray(0, 8));
+  const { gzipSync } = await import('zlib');
+  const Z = new Uint8Array(gzipSync(V));
+  check(R.isVgm(V) && R.isVgm(Z) && R.isGzip(Z) && same(R.gunzip(Z), V), 'VGM: a log and its gzipped copy recognised, unzipped to the same bytes');
+  const vb = R.readVgm(V), vx = R.readVgm(V, { exact: true }), vz = R.readVgm(Z);
+  check(vb.channels === 11 && vb.ticksPerRow === 4 && json(colNotes(vb, 0, 4)) === json(['0:60', '1:64', '2:67', '3:72']) && vb.loop === 0,
+    'VGM: best effort: an FM note every 4 frames on a row each, the log\'s loop point the loop');
+  check(json(colNotes(vx, 0, 4)) === json(['0:60', '4:64', '8:67', '12:72']) && json(moduleNotes(vb, 3000)) === json(moduleNotes(vx, 3000)),
+    'VGM: exact import: one frame a row, the same notes at the same times as best effort');
+  const fm = vb.instruments.find((x) => /^FM 1/.test(x.name));
+  check(fm && fm.bytes[80] === 7 && fm.bytes[60 + 3] === 255 && fm.bytes[0 + 3] < 10 && fm.bytes[1] === 2,
+    'VGM: the FM sound an instrument: its algorithm, the loud operator 4 and the quiet others, MUL 1 as ratio 2');
+  const sq = vb.patterns[vb.order[0]].cells[6][0];
+  check(sq && sq.note === Math.round(69 + 12 * Math.log2(3579545 / (32 * 428) / 440)) && vb.instruments[sq.inst].name === 'Square',
+    'VGM: the SN76489\'s square a note on channel 7');
+  const dh = vb.order.flatMap((k) => vb.patterns[k].cells[10]).map((c, r) => (c && c.note === 60 ? r : -1)).filter((r) => r >= 0);
+  check(vb.waves.length === 1 && vb.waves[0].frames > 100 && dh.length >= 2 && dh.every((r, k) => !k || r - dh[k - 1] === 2),
+    'VGM: the DAC\'s samples rendered, one shared by every hit, a hit every 8 frames');
+  check(json(moduleNotes(vz, 3000)) === json(moduleNotes(vb, 3000)) && /^The song is rebuilt/.test(vb.lost[0]), 'VGM: the gzipped log gives the same song; always told it is rebuilt');
+  for (const [sg, what] of [[vb, 'best effort'], [vx, 'exact']]) {
+    const out = R.writeSong(sg);
+    check(same(R.writeSong(R.readSong(out.buffer)), out), `VGM (${what}): written and read back stably`);
+  }
+  const tmp = fs.mkdtempSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '.vgm-'));
+  try {
+    fs.writeFileSync(path.join(tmp, 't.vgz'), Z);
+    const { execFileSync } = await import('child_process');
+    execFileSync(process.execPath, [path.join(WEB, 'converters', 'vgm2rsng.js'), path.join(tmp, 't.vgz'), '-o', path.join(tmp, 't.rsng')], { stdio: 'pipe' });
+    const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 't.rsng'))).buffer);
+    check(json(moduleNotes(cli, 3000)) === json(moduleNotes(vb, 3000)), 'vgm2rsng.js: the same song from the command line');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 console.log(`${checks - failed}/${checks} checks passed`);

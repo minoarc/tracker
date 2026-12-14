@@ -138,7 +138,7 @@
 <g fill="url(#minoarc-logo)"><rect x="0" y="0" width="2" height="1"/><rect x="5" y="0" width="2" height="1"/><rect x="0" y="1" width="3" height="1"/><rect x="4" y="1" width="3" height="1"/><rect x="0" y="2" width="7" height="1"/><rect x="0" y="3" width="2" height="1"/><rect x="3" y="3" width="1" height="1"/><rect x="5" y="3" width="2" height="1"/><rect x="0" y="4" width="2" height="1"/><rect x="5" y="4" width="2" height="1"/><rect x="0" y="5" width="2" height="1"/><rect x="5" y="5" width="2" height="1"/><rect x="0" y="6" width="2" height="1"/><rect x="5" y="6" width="2" height="1"/><rect x="9" y="0" width="6" height="1"/><rect x="11" y="1" width="2" height="1"/><rect x="11" y="2" width="2" height="1"/><rect x="11" y="3" width="2" height="1"/><rect x="11" y="4" width="2" height="1"/><rect x="11" y="5" width="2" height="1"/><rect x="9" y="6" width="6" height="1"/><rect x="16" y="0" width="2" height="1"/><rect x="21" y="0" width="2" height="1"/><rect x="16" y="1" width="3" height="1"/><rect x="21" y="1" width="2" height="1"/><rect x="16" y="2" width="4" height="1"/><rect x="21" y="2" width="2" height="1"/><rect x="16" y="3" width="2" height="1"/><rect x="19" y="3" width="4" height="1"/><rect x="16" y="4" width="2" height="1"/><rect x="20" y="4" width="3" height="1"/><rect x="16" y="5" width="2" height="1"/><rect x="21" y="5" width="2" height="1"/><rect x="16" y="6" width="2" height="1"/><rect x="21" y="6" width="2" height="1"/><rect x="26" y="0" width="4" height="1"/><rect x="25" y="1" width="2" height="1"/><rect x="29" y="1" width="2" height="1"/><rect x="25" y="2" width="2" height="1"/><rect x="29" y="2" width="2" height="1"/><rect x="25" y="3" width="2" height="1"/><rect x="29" y="3" width="2" height="1"/><rect x="25" y="4" width="2" height="1"/><rect x="29" y="4" width="2" height="1"/><rect x="25" y="5" width="2" height="1"/><rect x="29" y="5" width="2" height="1"/><rect x="26" y="6" width="4" height="1"/><rect x="35" y="0" width="2" height="1"/><rect x="34" y="1" width="4" height="1"/><rect x="33" y="2" width="2" height="1"/><rect x="37" y="2" width="2" height="1"/><rect x="33" y="3" width="2" height="1"/><rect x="37" y="3" width="2" height="1"/><rect x="33" y="4" width="6" height="1"/><rect x="33" y="5" width="2" height="1"/><rect x="37" y="5" width="2" height="1"/><rect x="33" y="6" width="2" height="1"/><rect x="37" y="6" width="2" height="1"/><rect x="41" y="0" width="5" height="1"/><rect x="41" y="1" width="2" height="1"/><rect x="45" y="1" width="2" height="1"/><rect x="41" y="2" width="2" height="1"/><rect x="45" y="2" width="2" height="1"/><rect x="41" y="3" width="5" height="1"/><rect x="41" y="4" width="2" height="1"/><rect x="44" y="4" width="2" height="1"/><rect x="41" y="5" width="2" height="1"/><rect x="45" y="5" width="2" height="1"/><rect x="41" y="6" width="2" height="1"/><rect x="45" y="6" width="2" height="1"/><rect x="50" y="0" width="4" height="1"/><rect x="49" y="1" width="2" height="1"/><rect x="53" y="1" width="2" height="1"/><rect x="49" y="2" width="2" height="1"/><rect x="49" y="3" width="2" height="1"/><rect x="49" y="4" width="2" height="1"/><rect x="49" y="5" width="2" height="1"/><rect x="53" y="5" width="2" height="1"/><rect x="50" y="6" width="4" height="1"/></g></svg><span>Tracker</span></h1>
   <button id="new">New</button>
   <button id="open">Open…</button>
-  <input type="file" id="file" accept=".rsng,.mod,.s3m,.xm,.it,.mid,.midi,.sid" class="sr">
+  <input type="file" id="file" accept=".rsng,.mod,.s3m,.xm,.it,.mid,.midi,.sid,.vgm,.vgz" class="sr">
   <button id="save">Save</button>
   <button id="saveas">Save as…</button>
   <label class="inline" title="Lay songs without tracker data on one tick a row, so they sound exactly as before (long patterns); a module plays as ProTracker plays it"><input type="checkbox" id="exact"> exact import</label>
@@ -981,7 +981,12 @@ const HELP_TABS = {
       is struck, bends for what the pitch does after, each sound an instrument, with pulse width, waveform and filter
       changes as patches; samples played through the volume register (digi drums) are rendered and play on a channel of
       their own. The tune runs until it repeats itself, which becomes the loop, or falls silent, for up to ten minutes.
-      Its own patterns cannot be read, so they are worked out from the sound; exact import keeps every frame's change.</p>`,
+      Its own patterns cannot be read, so they are worked out from the sound; exact import keeps every frame's change.</p>
+    <p>And VGM logs (<code>.vgm</code>, <code>.vgz</code>) of Sega Mega Drive / Genesis music. A VGM log is what the game
+      wrote to its sound chips, with the times, so it is read as it is: the YM2612's six FM channels (four operators and
+      the same eight algorithms as this synth, so each sound becomes an instrument field by field), the SN76489's three
+      squares and its noise, and samples played through the DAC on a channel of their own. Its loop point is the song's
+      loop. As with SID tunes, the patterns are worked out from the sound.</p>`,
 };
 let helpTab = 'Instruments';
 function renderHelp() {
@@ -1018,10 +1023,10 @@ function setSong(s, name, handle) {
 async function openBuffer(buf, name, handle) {
   try {
     const opts = { exact: $('exact').checked }, bytes = new Uint8Array(buf), rsng = /\.rsng$/i.test(name);
-    const kind = rsng ? null : R.isMidi(bytes) ? 'midi' : R.isSid(bytes) ? 'sid' : R.isXm(bytes) || R.isS3m(bytes) || R.isIt(bytes) ? 'tracked'
+    const kind = rsng ? null : R.isMidi(bytes) ? 'midi' : R.isSid(bytes) ? 'sid' : R.isVgm(bytes) ? 'vgm' : R.isXm(bytes) || R.isS3m(bytes) || R.isIt(bytes) ? 'tracked'
       : R.isMod(bytes) ? 'mod' : null, mod = !!kind;
     const s = kind === 'midi' ? R.readMidi(buf, Object.assign({ bank: bank() }, opts)) : kind === 'mod' ? R.readMod(buf, opts)
-      : kind === 'sid' ? R.readSid(buf, opts) : kind === 'tracked' ? R.readTracked(buf, opts) : R.readSong(buf, opts);
+      : kind === 'sid' ? R.readSid(buf, opts) : kind === 'vgm' ? R.readVgm(buf, opts) : kind === 'tracked' ? R.readTracked(buf, opts) : R.readSong(buf, opts);
     const stem = name.replace(/\.[^.]+$/, '');
     if (mod && !s.name) s.name = stem;
     setSong(s, mod ? stem + '.rsng' : name, mod ? null : handle);
@@ -1041,7 +1046,7 @@ async function openFile() {
   if (dirty && !confirm('Discard the unsaved changes?')) return;
   if (window.showOpenFilePicker) {
     try {
-      const [h] = await showOpenFilePicker({ types: [{ description: 'Minoarc song, module (MOD, S3M, XM, IT), MIDI file or SID tune', accept: { 'application/octet-stream': ['.rsng', '.mod', '.s3m', '.xm', '.it', '.mid', '.midi', '.sid'] } }] });
+      const [h] = await showOpenFilePicker({ types: [{ description: 'Minoarc song, module (MOD, S3M, XM, IT), MIDI file, SID tune or VGM log', accept: { 'application/octet-stream': ['.rsng', '.mod', '.s3m', '.xm', '.it', '.mid', '.midi', '.sid', '.vgm', '.vgz'] } }] });
       const f = await h.getFile();
       return openBuffer(await f.arrayBuffer(), f.name, h);
     } catch (e) { if (e.name === 'AbortError') return; }
