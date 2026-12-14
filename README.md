@@ -5,7 +5,7 @@ open, play and save songs, and open MIDI files, tracker modules (MOD, S3M,
 XM, IT) and C64 SID tunes, converted on opening. Files are read in the browser and never
 uploaded.
 
-**Live:** https://christian-andersson.github.io/tracker/
+**Live:** https://minoarc.com/tracker/
 
 The page runs the Minoarc console's own audio engine (its built-in audio
 driver, synth and song player, and its stereo mixer) as WebAssembly
