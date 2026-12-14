@@ -39,6 +39,10 @@
 //      (YM3!, YM5! with a digidrum, plain, lh5-packed and stored in LHA
 //      archives) and a Pro Tracker 3 module: their notes, buzzer, noise,
 //      loop, samples and the converter.
+//   17. the SPC700 (instructions, flags, cycles, timers, ports), BRR samples
+//      (filters, a loop decoded with its real history, a one-shot), and an
+//      .spc made here whose driver keys on two voices with different samples
+//      and pitches: its tags, notes, pan, samples, loop and the converter.
 
 import fs from 'fs';
 import path from 'path';
@@ -1109,6 +1113,125 @@ let modBytes = null, modBest = null;
       const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 'out.rsng'))).buffer);
       check(json(moduleNotes(cli, 3000)) === json(moduleNotes(song, 3000)), `ym2rsng.js: the same song from the command line (${name})`);
     }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+// 17. the SPC700, BRR samples and an .spc, made here
+{
+  const { Spc700 } = R;
+  // run `code` at $0200 until it stops (a STOP at its end); setup(cpu) first
+  const exec = (code, setup) => {
+    const c = new Spc700(); c.control = 0; c.pc = 0x200; c.ram.set([...code, 0xFF], 0x200);
+    if (setup) setup(c);
+    for (let n = 0; n < 100000 && c.stopped < 0; n++) c.step();
+    return c;
+  };
+  let c = exec([0xE8, 0x7F, 0x88, 0x01]);              // MOV A,#$7F; ADC A,#1
+  check(c.a === 0x80 && (c.psw & 0xCB) === 0xC8 && c.cyc === 7, 'SPC700: ADC overflows into N, V and H, not C; 2 + 2 + 3 cycles');
+  c = exec([0x80, 0xE8, 0x10, 0xA8, 0x20]);            // SETC; MOV A,#$10; SBC A,#$20
+  check(c.a === 0xF0 && !(c.psw & 1) && c.psw & 0x80, 'SPC700: SBC borrows (C clear)');
+  c = exec([0xE8, 0x19, 0x60, 0x88, 0x28, 0xDF]);      // 19 + 28, DAA
+  check(c.a === 0x47, 'SPC700: DAA after a half carry');
+  c = exec([0x8D, 0x12, 0xE8, 0x34, 0xCF]);            // MUL YA
+  check(c.y === 0x03 && c.a === 0xA8 && c.cyc === 2 + 2 + 9 + 3, 'SPC700: MUL YA in 9 cycles');
+  c = exec([0x8D, 0x01, 0xE8, 0x00, 0xCD, 0x07, 0x9E]); // 256 / 7
+  check(c.a === 36 && c.y === 4 && !(c.psw & 0x40), 'SPC700: DIV YA,X');
+  c = exec([0x8F, 0x34, 0x10, 0x8F, 0x12, 0x11, 0x8D, 0xFF, 0xE8, 0xFF, 0x7A, 0x10]);   // $FFFF + $1234
+  const add = [c.y << 8 | c.a, c.psw & 1];
+  c = exec([0x8F, 0x34, 0x10, 0x8F, 0x12, 0x11, 0x8D, 0x12, 0xE8, 0x33, 0x9A, 0x10]);   // $1233 - $1234
+  check(json(add) === json([0x1233, 1]) && (c.y << 8 | c.a) === 0xFFFF && !(c.psw & 1) && c.psw & 0x80, 'SPC700: ADDW carries, SUBW borrows');
+  check(exec([0xE8, 0x00, 0xF0, 0x00]).cyc === 9 && exec([0xE8, 0x00, 0xD0, 0x00]).cyc === 7, 'SPC700: a branch taken costs 2 more cycles');
+  c = exec([0x62, 0x20, 0x63, 0x20, 0x02, 0xE8, 0x01, 0xE8, 0x02, 0x72, 0x20, 0x3F, 0x20, 0x03, 0x2D, 0xE8, 0x00, 0xAE],
+    (k) => k.ram.set([0xE8, 0x55, 0x6F], 0x320));      // SET1, BBS over a MOV, CLR1, CALL, PUSH/POP
+  check(c.a === 0x55 && c.ram[0x20] === 0 && c.sp === 0xEF, 'SPC700: SET1, BBS, CLR1, CALL and RET, PUSH and POP');
+  c = exec([0xE8, 0x0F, 0x0E, 0x00, 0x03, 0xAA, 0x00, 0x63, 0xEA, 0x00, 0x63], (k) => { k.ram[0x300] = 0xF0; });   // TSET1, MOV1, NOT1
+  check(c.ram[0x300] === 0xF7 && c.psw & 1 && !(c.psw & 2), 'SPC700: TSET1, MOV1 C,m.b and NOT1 m.b');
+  // T0 at 8 kHz, target 4: enabled at cycle 5, read at cycle 610 (4 steps of 128 cycles): out 1, and 0 when read again
+  c = exec([0x8F, 0x04, 0xFA, 0x8F, 0x01, 0xF1, 0xCD, 100, 0x1D, 0xD0, 0xFD, 0xE4, 0xFD, 0xF8, 0xFD]);
+  check(c.a === 1 && c.x === 0, 'SPC700: timer 0 counts to its target at 8 kHz; reading its counter clears it');
+  const dw = [];
+  c = exec([0xE4, 0xF5, 0x8F, 0x4C, 0xF2, 0x8F, 0x03, 0xF3, 0xEB, 0xF3], (k) => { k.ports[1] = 0x77; k.onDsp = (r, v) => dw.push([r, v]); });
+  check(c.a === 0x77 && json(dw) === json([[0x4C, 3]]) && c.y === 3 && c.dsp[0x4C] === 3, 'SPC700: a port reads the main CPU\'s value; DSP writes through $F2/$F3');
+  check(new Spc700().rd(0xFFFE) === 0xC0, 'SPC700: the stand-in IPL ROM is mapped with CONTROL bit 7');
+
+  // BRR: block A (filter 0, all 1s at shift 12), block B (filter 1, zeros: falls by 15/16 a sample, end + loop) looping to B
+  const ram = new Uint8Array(0x10000);
+  ram.set([0xC0, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0xC7, 0, 0, 0, 0, 0, 0, 0, 0], 0x1000);
+  const brr = R.spcBrr(ram, 0x1000, 0x1009);
+  const fall = (p) => (p >> 1) + ((-p) >> 5) << 1;    // filter 1 with a zero nibble
+  let e = 4096; const first = []; for (let i = 0; i < 16; i++) first.push(e = fall(e));
+  let g = first[15], steady = []; for (let pass = 0; pass < 5; pass++) { steady = []; for (let i = 0; i < 16; i++) steady.push(g = fall(g)); }
+  check(brr.pcm.length === 32 && brr.loopStart === 16 && brr.loopLength === 16 && brr.pcm.slice(0, 16).every((x) => x === 4096) &&
+    brr.pcm[16] < first[15] && brr.pcm[16] > 0, 'BRR: shift and filter 0; a loop decoded with the history it has when it loops');
+  check(first[0] === 3840 && first[1] === 3600, 'BRR: filter 1 falls by 15/16 a sample');
+  ram.set([0xC1, 0x7F, 0x80, 0, 0, 0, 0, 0, 0], 0x2000);
+  const one = R.spcBrr(ram, 0x2000, 0x2000);
+  check(one.loopLength === 0 && one.pcm.length === 16 && one.pcm[0] === 28672 && one.pcm[1] === -4096 && one.pcm[2] === -32768,
+    'BRR: a one-shot (end without loop); nibbles 7, -1 and -8');
+
+  // an .spc: the driver keys on voice 1 (sample 1, an octave down, left) and voice 0 (sample 0) every 8 ticks of timer 0, by turns
+  const w = (r, v) => [0x8F, r, 0xF2, 0x8F, v, 0xF3];
+  const setup = [...w(0x5D, 0x03), ...w(0x0C, 0x7F), ...w(0x1C, 0x7F),
+    ...w(0x00, 0x7F), ...w(0x01, 0x7F), ...w(0x02, 0x00), ...w(0x03, 0x10), ...w(0x04, 0), ...w(0x05, 0xFF), ...w(0x06, 0xE0),
+    ...w(0x10, 0x7F), ...w(0x11, 0x00), ...w(0x12, 0x00), ...w(0x13, 0x08), ...w(0x14, 1), ...w(0x15, 0xFF), ...w(0x16, 0xE0),
+    ...w(0x5C, 0)];
+  const prog = [...setup, 0x8F, 0x80, 0xFA, 0x8F, 0x00, 0x04, 0x8F, 0x01, 0xF1,
+    0xE4, 0xFD, 0xF0, 0xFC, 0xAB, 0x04, 0xE4, 0x04, 0x28, 0x07, 0xD0, 0xF4,
+    0xE4, 0x04, 0x5C, 0x5C, 0x5C, 0x28, 0x01, 0xBC, 0x8F, 0x4C, 0xF2, 0xC4, 0xF3, 0x2F, 0xE5];
+  const spc = (code = prog) => {
+    const f = new Uint8Array(0x10200);
+    f.set(Buffer.from('SNES-SPC700 Sound File Data v0.30'), 0); f.set([26, 26, 26, 30], 0x21);
+    f.set([0x00, 0x02, 0, 0, 0, 0, 0xEF], 0x25);
+    f.set(Buffer.from('Test SPC'), 0x2E); f.set(Buffer.from('Test game'), 0x4E); f.set(Buffer.from('Dumper'), 0x6E);
+    f.set(Buffer.from('120'), 0xA9); f.set(Buffer.from('5000'), 0xAC); f.set(Buffer.from('Tester'), 0xB1);
+    f.set(code, 0x100 + 0x200);
+    f.set([0x00, 0x04, 0x00, 0x04, 0x00, 0x05, 0x00, 0x05], 0x100 + 0x300);
+    f.set([0xC3, 0x77, 0x77, 0x77, 0x77, 0x99, 0x99, 0x99, 0x99], 0x100 + 0x400);
+    f.set([0xC0, 0x12, 0x34, 0x56, 0x70, 0xFE, 0xDC, 0xBA, 0x98, 0xC1, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x00], 0x100 + 0x500);
+    return f.buffer;
+  };
+  const S = spc(), head = R.readSpcFile(S);
+  check(R.isSpc(new Uint8Array(S)) && head.title === 'Test SPC' && head.game === 'Test game' && head.artist === 'Tester' &&
+    head.seconds === 120 && head.fadeMs === 5000 && head.pc === 0x200, 'SPC: the header and ID666 tags (text form) read');
+  const sb = R.readSpc(S, { maxSeconds: 30 }), sx = R.readSpc(S, { maxSeconds: 30, exact: true });
+  const notesOf = (s, ch) => s.order.flatMap((k) => s.patterns[k].cells[ch]).map((cl, r) => (cl && cl.note !== null ? [r, cl.note] : null)).filter(Boolean);
+  const s6 = R.readSpc(S, { seconds: 6, exact: true }), n0 = notesOf(s6, 0), n1 = notesOf(s6, 1);
+  check(s6.channels === 8 && n0.length > 4 && n0.every(([, n]) => n === 60) && n1.every(([, n]) => n === 48) &&
+    n0.slice(1).every(([r], k) => r - n0[k][0] === 16) && n1.slice(1).every(([r], k) => r - n1[k][0] === 16) && n0[0][0] - n1[0][0] === 8,
+    'SPC: exact import: voice 0 at its sample\'s pitch, voice 1 an octave lower, each every 16 ticks, 8 apart');
+  check(sb.loop >= 0 && json(moduleNotes(sb, 3000)) === json(moduleNotes(sx, 3000)) && sb.ticksPerRow === 8,
+    'SPC: best effort: a row every 8 ticks, the same notes at the same times, the loop found');
+  // a driver with a 16-bit tempo accumulator (timer 0 at 500 Hz, $2901 added each period, a music tick on each carry, a note
+  // every 8): its notes fall a tick early or late from a grid of about 12.5 ticks, and repeat to the tick only after 131 s
+  const accDriver = [...setup, 0x8F, 0x10, 0xFA, 0x8F, 0x00, 0x04, 0x8F, 0x00, 0x05, 0x8F, 0x00, 0x06, 0x8F, 0x01, 0x07, 0x8F, 0x29, 0x08, 0x8F, 0x01, 0xF1,
+    0xE4, 0xFD, 0xF0, 0xFC, 0xBA, 0x05, 0x7A, 0x07, 0xDA, 0x05, 0x90, 0xF4, 0xAB, 0x04, 0xE4, 0x04, 0x28, 0x07, 0xD0, 0xEC,
+    0xE4, 0x04, 0x5C, 0x5C, 0x5C, 0x5C, 0x28, 0x01, 0xBC, 0x8F, 0x4C, 0xF2, 0xC4, 0xF3, 0x2F, 0xDC];
+  const acc = R.readSpc(spc(accDriver), { maxSeconds: 30 }), accb = R.readSpc(spc(accDriver), { seconds: 4 }), accx = R.readSpc(spc(accDriver), { seconds: 4, exact: true });
+  const parse = (ch) => ch.map((x) => x.split(':').map(Number)).sort((p, q) => p[0] - q[0]);
+  const near = (a, b) => a.every((ch, i) => { const x = parse(ch), y = parse(b[i]); return x.every((e, k) => y[k] && Math.abs(e[0] - y[k][0]) <= 20 && e[1] === y[k][1]); });
+  check(acc.loop >= 0 && acc.notes.some((x) => /its notes do/.test(x)) && near(moduleNotes(acc, 3000), moduleNotes(accx, 3100)),
+    'SPC: a tempo accumulator: the loop of its notes found, though its registers never repeat');
+  check([acc, accb].every((s) => s.ticksPerRow === 12 && s.notes.some((x) => /grid of 99\.\d ms/.test(x)) && s.notes.some((x) => /\(100% of the notes on the grid\)/.test(x))) &&
+    moduleNotes(accb, 3000)[0].length >= 14 && near(moduleNotes(accb, 3000), moduleNotes(accx, 3100)) && near(moduleNotes(accx, 2900), moduleNotes(accb, 3000)),
+    'SPC: a tempo accumulator: best effort lays its notes on their own grid of 12.5 ticks, each within 20 ms of where it was');
+  const ins = (s, ch) => { const cl = notesOf(s, ch)[0]; return s.order.flatMap((k) => s.patterns[k].cells[ch])[cl[0]].inst; };
+  const w0 = R.getU32(sx.instruments[ins(sx, 0)].bytes, 76), w1 = R.getU32(sx.instruments[ins(sx, 1)].bytes, 76);
+  check(sx.waves.length === 2 && w0 !== w1 && sx.waves[w0].loopLength === 16 && sx.waves[w0].loopStart === 0 && sx.waves[w0].rate === 32000 &&
+    sx.waves[w1].loopLength === 0 && sx.waves[w1].frames === 32 && sx.waves[w1].format === 0, 'SPC: two BRR samples, one looping, as 16-bit samples');
+  const pos = sx.order.flatMap((k) => sx.patterns[k].cells[1]).flatMap((cl) => (cl ? cl.raw : [])).find((x) => x[0] === R.CH.POSITION);
+  const ib = sx.instruments[ins(sx, 0)].bytes;
+  check(pos && pos[1] === 0x81 && ib[74] === 255 && ib[72] === 0, 'SPC: voice 1 hard left; ADSR $FF $E0 as an instant attack, full sustain');
+  check(/^The song is rebuilt/.test(sb.lost[0]) && sb.lost.length === 1 && sb.name === 'Test SPC' && sb.auth === 'Tester', 'SPC: always told it is rebuilt; named from its tags');
+  for (const [sg, what] of [[sb, 'best effort'], [sx, 'exact']]) {
+    const out = R.writeSong(sg);
+    check(same(R.writeSong(R.readSong(out.buffer)), out), `SPC (${what}): written and read back stably`);
+  }
+  const tmp = fs.mkdtempSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '.spc-'));
+  try {
+    fs.writeFileSync(path.join(tmp, 't.spc'), new Uint8Array(S));
+    const { execFileSync } = await import('child_process');
+    execFileSync(process.execPath, [path.join(WEB, 'converters', 'spc2rsng.js'), path.join(tmp, 't.spc'), '-o', path.join(tmp, 't.rsng'), '--seconds', '6'], { stdio: 'pipe' });
+    const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 't.rsng'))).buffer), fixed = R.readSpc(S, { seconds: 6 });
+    check(json(moduleNotes(cli, 3000)) === json(moduleNotes(fixed, 3000)) && cli.name === 'Test SPC', 'spc2rsng.js: the same song from the command line');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 console.log(`${checks - failed}/${checks} checks passed`);

@@ -2,7 +2,7 @@
 
 A pattern tracker for Minoarc songs (`.rsng`) that runs in the browser: write,
 open, play and save songs, and open MIDI files, tracker modules (MOD, S3M,
-XM, IT), C64 SID tunes, Mega Drive / Genesis VGM logs, NES tunes (NSF), Game Boy music (GBS) and AY-3-8910 / YM2149 music (YM files, Pro Tracker 3 modules), converted on opening. Files are read in the browser and never
+XM, IT), C64 SID tunes, Mega Drive / Genesis VGM logs, NES tunes (NSF), Game Boy music (GBS), AY-3-8910 / YM2149 music (YM files, Pro Tracker 3 modules) and SNES music (SPC), converted on opening. Files are read in the browser and never
 uploaded.
 
 **Live:** https://minoarc.com/tracker/
@@ -21,8 +21,8 @@ A Node project with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and its audio thread (`player-worklet.js`) |
-| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`), the emulated SM83 (`sm83.js`), Game Boy GBS files and sound (`gb.js`), LHA archives (`lha.js`), the AY-3-8910 / YM2149 with YM files and PT3 modules (`ay.js`); `index.js` gathers them as one object |
-| `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js`, `vgm2rsng.js`, `nsf2rsng.js`, `gbs2rsng.js` and `ym2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes, VGM logs, NES tunes, GBS files, YM files and PT3 modules to `.rsng` from the command line, on the same library |
+| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`), the emulated SM83 (`sm83.js`), Game Boy GBS files and sound (`gb.js`), LHA archives (`lha.js`), the AY-3-8910 / YM2149 with YM files and PT3 modules (`ay.js`), the emulated SPC700 (`spc700.js`), SNES SPC snapshots (`snes.js`); `index.js` gathers them as one object |
+| `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js`, `vgm2rsng.js`, `nsf2rsng.js`, `gbs2rsng.js`, `ym2rsng.js` and `spc2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes, VGM logs, NES tunes, GBS files, YM files, PT3 modules and SPC snapshots to `.rsng` from the command line, on the same library |
 | `engine/player.wasm` | the audio engine, prebuilt (see [Licences](#licences)) |
 | `banks/dmxopl3/` | the General MIDI instruments (DMXOPL3, MIT) |
 | `scripts/build.mjs` | builds `dist/index.html`: the page with the engine, the worklet, the library (its modules joined into one script) and the bank inlined |
@@ -41,6 +41,7 @@ npm run vgm2rsng -- tune.vgz -o tune.rsng    # a VGM log (.vgm, .vgz) to a song;
 npm run nsf2rsng -- tune.nsf -o tune.rsng    # an NES tune (.nsf, .nsfe) to a song; --song N, --seconds S, --exact as for SID
 npm run gbs2rsng -- music.gbs -o music.rsng  # Game Boy music to a song; --song N, --seconds S, --exact as for SID tunes
 npm run ym2rsng -- tune.ym -o tune.rsng      # a YM file or a PT3 module (.pt3) to a song; --seconds S for a fixed length
+npm run spc2rsng -- tune.spc -o tune.rsng    # SNES music (.spc) to a song; --seconds S for a fixed length
 ```
 
 The library's modules keep to a form `scripts/build.mjs` joins without a bundler:
@@ -96,7 +97,7 @@ top-level declarations, and top-level names unique across `src/`.
   A packed song is always flagged as rearranged: its notes sit on other
   channels than in the module, so its patterns are not the original's.
 - **Not as in the original:** when an import rearranges the music (a
-  module packed onto 16 channels, any SID tune or VGM log) or cannot keep all of it (module
+  module packed onto 16 channels, any SID tune, VGM log or SPC) or cannot keep all of it (module
   notes where more than 16 sound at once, MIDI notes beyond 16 channels,
   drums the kit has no sound for), the tracker says so in a notice on opening, and the converters
   print a warning for each.
@@ -211,6 +212,28 @@ top-level declarations, and top-level names unique across `src/`.
   full (full throughout), the YM SID-voice, sinus-SID and sync-buzzer
   effects, Mad Max's (YM2!) own digidrums, a Turbo Sound module's second
   chip. `converters/ym2rsng.js` converts YM files and PT3 modules.
+- **SNES music** (`.spc`, a snapshot of the SNES sound module: its 64 KB of
+  RAM, the SPC700's registers, the S-DSP's and the ID666 tags) opens too. Like
+  a SID tune it is a program: its sound driver runs on an emulated SPC700
+  (`src/spc700.js`: every instruction with its cycles, the three timers, the
+  ports reading what the main CPU left in them, a stand-in IPL ROM), and only
+  what it writes to the S-DSP counts. `src/snes.js` reads the DSP's
+  registers each tick (a whole number of periods of the timer the driver
+  reads, at most 125 a second, ending before its bursts of writes): the 8
+  voices are channels 1-8, a key-on strikes a note at the nearest pitch
+  above or below its sample's own, bends follow the pitch, each BRR sample is
+  decoded to a 16-bit sample at 32 kHz with its loop (decoded again with the
+  filter history it has when it loops), each sample and envelope is an
+  instrument (ADSR as attack, decay, sustain, sustain decay; GAIN direct as
+  volume, rising as attack, falling as a decay or the release), and VOL L/R
+  are the volume and position. The driver runs until it repeats itself,
+  falls silent or holds still, or else to its ID666 length and fade; a
+  driver whose tempo is a fraction of its timer strikes notes a tick early
+  or late from turn to turn, so its loop is found from its notes, and best
+  effort lays them on their own grid. Not carried over: echo and its FIR
+  filter, pitch modulation and inverted (surround) volumes; the noise
+  generator plays as the synth's noise. `converters/spc2rsng.js` converts
+  `.spc` files with the same code.
 - **Columns:** note (or release), instrument, volume, one effect:
   `0xy` arpeggio, `1xx` / `2xx` pitch slide, `3xx` slide to the note,
   `4xy` vibrato, `Axy` volume slide, `Fxx` tempo. 0, 1, 2, 4 and A last for
@@ -279,7 +302,12 @@ a GBS file made in the test, and a VGM log of the same Game Boy writes, give
 their notes, loop, wavetables, duties and positions. A VGM log of the AY
 chip, YM files (plain, stored and lh5-packed in an LHA archive, with a
 digidrum) and a PT3 module, all made in the test, give their notes, loop,
-buzzer, envelope and noise. The
+buzzer, envelope and noise. The SPC700 does its
+arithmetic, decimal and word instructions, flags, cycles and timers as the
+chip does; BRR samples decode with their filters and loops; an `.spc` made in
+the test keys on two voices with different samples and pitches, and one
+with a tempo accumulator has its loop found from its notes and its notes laid
+on their own grid. The
 command-line converters give the same songs, and the
 page's joined copy of the library has the same names and writes the same
 bytes as the modules.

@@ -33,10 +33,13 @@ import { isLha, lhaExtract } from './lha.js';
 import { aySong, isPt3, isYm, readPt3, readPt3File, readYm, readYmFile, runPt3 } from './ay.js';
 import { isVgm, readVgm, readVgmFile, runVgm } from './vgm.js';
 import { NesApu, NesCpu, isNsf, isNsfe, readNsf, readNsfFile, runNsf } from './nes.js';
+import { Spc700 } from './spc700.js';
+import { isSpc, readSpc, readSpcFile, runSpc, spcBrr } from './snes.js';
 
 const RSNG = {
   CH, COMMAND_NAMES, crc32, readContainer, writeContainer, readSong, readMod, isMod, readTracked, isS3m, isXm, isIt, readMidi, isMidi, readSid, isSid, readSidFile, runSid, C64, Cpu6510, readVgm, isVgm, readVgmFile, runVgm, FM_CHIPS, gunzip, inflateRaw, isGzip, readNsf, isNsf, isNsfe, readNsfFile, runNsf, NesApu, NesCpu, midiChannels, gmBank, keepUsedInstruments, BANK_NOTICE, writeSong, writePlay, playOrder, compileSong, tickMs, chase, entryBytes, newSong, newPattern, emptyCell, cellEmpty, setChannels, setRows, defaultInstruments, makeInstrument, OP_FIELDS, INST_FIELDS, WAVES, WAVE_SAMPLE, WAVE_TABLE, OP_TABLE_SMOOTH, NO_WAVE, SAMPLE_FORMATS, TABLE_SHAPES, newTable, newSample, shapeTable, quantizeTable, setTableLength, sampleFrame, waveUsers, getU32, setU32, FILTERS, getField, setField, envMs, msEnv, noteName, hex2, rawName, FX_LETTERS, flattenChannel, NO_LOOP, INSTRUMENT_SIZE, EXTRA, SWEEP_MODES, PATCH_FIELDS, decodeExtra, encodeExtra, defaultExtra,
   readGbs, isGbs, readGbsFile, runGbs, GbApu, Sm83,
   isLha, lhaExtract, aySong, isYm, readYm, readYmFile, isPt3, readPt3, readPt3File, runPt3,
+  readSpc, isSpc, readSpcFile, runSpc, Spc700, spcBrr,
 };
 export default RSNG;

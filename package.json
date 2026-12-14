@@ -15,6 +15,7 @@
     "vgm2rsng": "node converters/vgm2rsng.js",
     "nsf2rsng": "node converters/nsf2rsng.js",
     "gbs2rsng": "node converters/gbs2rsng.js",
-    "ym2rsng": "node converters/ym2rsng.js"
+    "ym2rsng": "node converters/ym2rsng.js",
+    "spc2rsng": "node converters/spc2rsng.js"
   }
 }
