@@ -105,6 +105,9 @@
   #wavebox canvas.draw { cursor: crosshair; }
   #wavebox select { max-width: 100%; }
   #help { width: min(900px, calc(100vw - 32px)); }
+  #help .x { position: sticky; top: 0; float: right; margin: -4px -6px 0 8px; width: 30px; height: 30px; padding: 0;
+             font-size: 18px; line-height: 1; border-radius: 50%; background: var(--panel2); z-index: 1; }
+  #help .x:hover { border-color: var(--accent); color: var(--accent); }
   #help .body { font-size: 13.5px; line-height: 1.55; }
   #help .body h4 { margin: 14px 0 4px; font-size: 13.5px; }
   #help .body p { margin: 4px 0 8px; }
@@ -241,6 +244,7 @@
 </dialog>
 
 <dialog id="help">
+  <button type="button" class="x" id="h-x" title="Close (Escape)" aria-label="Close">×</button>
   <h3>Help</h3>
   <div class="tabs" id="h-tabs"></div>
   <div class="body" id="h-body"></div>
@@ -996,7 +1000,7 @@ function renderHelp() {
 function openHelp(tab) { if (tab) helpTab = tab; renderHelp(); $('help').showModal(); }
 $('helpbtn').onclick = () => openHelp();
 $('insthelp').onclick = (e) => { e.preventDefault(); openHelp('Instruments'); };
-$('h-close').onclick = () => $('help').close();
+$('h-close').onclick = $('h-x').onclick = () => $('help').close();
 $('help').addEventListener('close', () => $('gridwrap').focus());
 $('h-tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) { helpTab = b.dataset.t; renderHelp(); } };
 $('h-body').onclick = (e) => {
