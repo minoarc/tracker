@@ -25,6 +25,8 @@
 // own; FM channel 6 is quiet while the DAC has it.
 // Not carried over: SSG-EG envelopes, channel 3's separate operator
 // frequencies, LFO tremolo per operator (it moves the whole voice).
+// The other FM chips (YM2151, YM2413, YM3812, YM3526, Y8950, YMF262) are
+// read by fm.js; every chip in a log shares the 16 channels.
 
 import { CH, INSTRUMENT_SIZE, msEnv, setField } from './format.js';
 import { WAVE_SAMPLE, setU32 } from './waves.js';
@@ -32,6 +34,7 @@ import { bestEffort } from './song.js';
 import { OP_SAMPLE_NEAREST } from './mod.js';
 import { sidTiming } from './sid.js';
 import { gunzip, isGzip } from './inflate.js';
+import { FM_CHIP_NAMES, fmChannels, fmClocks, fmIsWrite, fmRecorder } from './fm.js';
 
 export const VGM_RATE = 44100;
 export const VGM_DAC_RATE = 22050;
@@ -62,7 +65,9 @@ export function readVgmFile(buf) {
   const headerEnd = version >= 0x150 && u(0x34) ? 0x34 + u(0x34) : 0x40;
   const field = (o, since = 0) => (version >= since && o + 4 <= headerEnd ? u(o) & 0x3FFFFFFF : 0);
   const psgClock = field(0x0C), ymClock = version >= 0x110 ? field(0x2C, 0x110) : field(0x10);
-  const others = VGM_OTHER_CHIPS.filter(([o, , since = 0x151]) => o !== 0x10 && field(o, since) || (o === 0x10 && version >= 0x110 && field(o))).map((c) => c[1]);
+  const others = VGM_OTHER_CHIPS.filter(([o, , since = 0x151]) => o !== 0x10 && field(o, since) || (o === 0x10 && version >= 0x110 && field(o))).map((c) => c[1])
+    .filter((n) => !FM_CHIP_NAMES.includes(n));                          // fm.js reads these
+  const fm = fmClocks(field, version);
   const tags = {};
   const gd3 = u(0x14) ? 0x14 + u(0x14) : 0;
   if (gd3 && gd3 + 12 <= d.length && d[gd3] === 0x47 && d[gd3 + 1] === 0x64 && d[gd3 + 2] === 0x33) {
@@ -74,7 +79,7 @@ export function readVgmFile(buf) {
       if (c) s += String.fromCharCode(c); else { tags[names[f++]] = s.trim(); s = ''; }
     }
   }
-  return { data: d, version, headerEnd, psgClock, ymClock, others, total: u(0x18), loopOffset: u(0x1C) ? 0x1C + u(0x1C) : 0,
+  return { data: d, version, headerEnd, psgClock, ymClock, fm, others, total: u(0x18), loopOffset: u(0x1C) ? 0x1C + u(0x1C) : 0,
     loopSamples: u(0x20), rate: version >= 0x101 ? u(0x24) : 0, tags };
 }
 
@@ -110,15 +115,17 @@ export function runVgm(v, options = {}) {
   const psg = { tone: [0, 0, 0], att: [15, 15, 15, 15], noise: 0, latch: 0, vol: 0, noiseWrites: 0 };
   const regs = [], gates = [], dacAt = [], dacVal = [], other = {};
   let bank = null, bankPtr = 0, dacOn = false, dacOnAt = [];
-  let o = v.headerEnd, time = 0, tick = 0, loopTime = -1, ssg = 0;
+  let o = v.headerEnd, time = 0, tick = 0, loopTime = -1, ssg = 0, ymWrites = 0;
+  const fm = fmRecorder(v);
   const snap = () => {
+    fm.snap();
     regs.push({ ym: Uint8Array.from(ym), keys: keys.reduce((m, k, i) => m | (k ? 1 << i : 0), 0), tone: psg.tone.slice(), att: psg.att.slice(), noise: psg.noise, dac: dacOn || dacOnAt.length > 0 });
     gates.push({ rises: Uint8Array.from(rises), noiseWrites: psg.noiseWrites });
     rises.fill(0); psg.noiseWrites = 0; dacOnAt = [];
     tick++;
   };
   const ymWrite = (port, r, val) => {
-    ym[port * 256 + r] = val;
+    ym[port * 256 + r] = val; ymWrites++;
     if (port === 0 && r === 0x28) {
       let ch = val & 3;
       if (ch === 3) return;
@@ -157,6 +164,7 @@ export function runVgm(v, options = {}) {
     else if (c === 0x62) wait(735);
     else if (c === 0x63) wait(882);
     else if (c >= 0x70 && c <= 0x7F) wait(c - 0x6F);
+    else if (fm.write(c, d[o + 1], d[o + 2])) { /* fm.js */ }
     else if (c !== 0x66) { const k = c.toString(16).toUpperCase().padStart(2, '0'); other[k] = (other[k] || 0) + 1; }
     o += len;
   }
@@ -164,7 +172,7 @@ export function runVgm(v, options = {}) {
   while (off + (regs.length - 1) * tickLen < Math.min(total, time)) snap();
   const tickOf = (x) => (x < off ? 0 : Math.floor((x - off) / tickLen) + 1);
   const loop = !options.seconds && v.loopOffset && loopTime >= 0 && loopTime < time ? tickOf(loopTime) : -1;
-  return { hz, tickLen, off, tickOf, regs, gates, dacAt, dacVal, loop, end: regs.length, ssg, other, seconds: time / VGM_RATE };
+  return { hz, tickLen, off, tickOf, regs, gates, dacAt, dacVal, loop, end: regs.length, ssg, other, fm, ymWrites, seconds: time / VGM_RATE };
 }
 
 // Where in the frame to end each tick: a driver writes its registers in a
@@ -176,7 +184,7 @@ export function vgmPhase(v, tickLen) {
   while (o < d.length) {
     const c = d[o], len = vgmCmdLen(d, o);
     if (!len || c === 0x66) break;
-    if ((c === 0x52 && d[o + 1] !== 0x2A) || c === 0x53 || c === 0x50) bins[Math.floor((time % tickLen) / tickLen * 64) % 64]++;
+    if ((c === 0x52 && d[o + 1] !== 0x2A) || c === 0x53 || c === 0x50 || fmIsWrite(c)) bins[Math.floor((time % tickLen) / tickLen * 64) % 64]++;
     else if (c === 0x61) time += d[o + 1] | d[o + 2] << 8;
     else if (c === 0x62) time += 735;
     else if (c === 0x63) time += 882;
@@ -338,8 +346,11 @@ export function vgmSong(v, rec, options = {}) {
     }
     flat.push({ events, loopTick: loop, endTick: last });
   };
-  const ymClock = v.ymClock || 7670453, psgClock = v.psgClock || 3579545;
-  for (let ch = 0; ch < 6; ch++) {
+  const ymClock = v.ymClock || 7670453, psgClock = v.psgClock || 3579545, parts = [];
+  // before VGM 1.10 the clock at 0x10 is any FM chip's: the YM2612 only if written
+  const hasYm = !!v.ymClock && (v.version >= 0x110 || rec.ymWrites > 0), hasPsg = !!v.psgClock;
+  if (hasYm) parts.push('1-6 are the YM2612\'s FM channels');
+  for (let ch = 0; hasYm && ch < 6; ch++) {
     channel((tk) => {
       const s = ymSound(regs[tk].ym, ch, ymClock);
       if (ch === 5 && regs[tk].dac) s.volume = 0;
@@ -347,7 +358,8 @@ export function vgmSong(v, rec, options = {}) {
       return s;
     }, (tk) => ({ strike: gates[tk].rises[ch] > 0, on: (regs[tk].keys >> ch & 1) === 1 }));
   }
-  for (let i = 0; i < 4; i++) {
+  if (hasPsg) parts.push(`${flat.length + 1}-${flat.length + 3} the SN76489's squares, ${flat.length + 4} its noise`);
+  for (let i = 0; hasPsg && i < 4; i++) {
     channel((tk) => {
       const s = psgSound(regs[tk], i, psgClock);
       s.bytes = psgInstrument(s.kind); s.name = PSG_NAMES[s.kind];
@@ -364,6 +376,7 @@ export function vgmSong(v, rec, options = {}) {
     });
   }
   const digi = vgmDac(rec);
+  const fm = fmChannels(rec, channel, 16 - flat.length - (digi.hits.length ? 1 : 0), flat.length + 1);
   if (digi.hits.length) {
     const events = new Map(), keyOf = new Map();
     events.set(0, [{ op: CH.VOLUME, args: Uint8Array.of(vgmGain(0.8)) }]);
@@ -384,18 +397,21 @@ export function vgmSong(v, rec, options = {}) {
       events.set(h.tick, cmds);
     }
     flat.push({ events, loopTick: loop, endTick: last });
-    song.channels = 11;
+    parts.push(`${flat.length} the DAC: ${digi.hits.length} samples, ${new Set(digi.hits.map((h) => h.key)).size} different`);
   }
+  song.channels = Math.max(1, flat.length);
   const out = bestEffort(song, flat, !!options.exact);
   const sec = (n) => `${(n / hz).toFixed(1)} s`;
-  out.notes.unshift(`A VGM log (${t.system || 'Sega Mega Drive / Genesis'}${t.game ? ', ' + t.game : ''}), read at ${hz} ticks a second.`,
+  const chips = [hasYm && 'YM2612', hasPsg && 'SN76489', ...fm.names].filter(Boolean).join(', ');
+  out.notes.unshift(`A VGM log (${t.system || (hasYm ? 'Sega Mega Drive / Genesis' : chips)}${t.game ? ', ' + t.game : ''}), read at ${hz} ticks a second.`,
     loop >= 0 ? `It loops from ${sec(loop)}, ${sec(last - loop)} long.` : `It plays ${sec(last)} without a loop.`);
-  out.notes.push('Channels 1-6 are the YM2612\'s FM channels, 7-9 the SN76489\'s squares, 10 its noise' +
-    (digi.hits.length ? `, 11 the DAC: ${digi.hits.length} samples, ${new Set(digi.hits.map((h) => h.key)).size} different.` : '.'));
+  if (parts.length) out.notes.push(`Channels ${parts.join(', ')}.`);
+  out.notes.push(...fm.notes);
   out.lost = ['The song is rebuilt from what the game wrote to its sound chips: its notes, instruments and patterns are worked out ' +
     'from the chips\' registers, not read from the game\'s music data, so the patterns are not laid out as the composer wrote them.'];
   if (rec.ssg) out.lost.push(`SSG-EG envelopes are not carried over (${rec.ssg} settings): those sounds keep a plain envelope.`);
   if (count.special) out.lost.push(`Channel 3's separate operator frequencies are not carried over (${count.special} notes).`);
+  out.lost.push(...fm.lost);
   if (v.others.length) out.lost.push(`Not carried over: the ${v.others.join(', ')} in this log.`);
   const unknown = Object.keys(rec.other);
   if (unknown.length) out.lost.push(`Writes to other chips are left out (commands ${unknown.join(', ')}).`);
@@ -405,6 +421,7 @@ export function vgmSong(v, rec, options = {}) {
 // A VGM log as a song. options: seconds, exact.
 export function readVgm(buf, options = {}) {
   const v = readVgmFile(buf);
-  if (!v.ymClock && !v.psgClock) throw new Error(`this VGM log has neither a YM2612 nor an SN76489${v.others.length ? ` (it has the ${v.others.join(', ')})` : ''}`);
+  if (!v.ymClock && !v.psgClock && !Object.values(v.fm).some(Boolean))
+    throw new Error(`this VGM log has none of the chips read here (YM2612, SN76489, ${FM_CHIP_NAMES.join(', ')})${v.others.length ? ` (it has the ${v.others.join(', ')})` : ''}`);
   return vgmSong(v, runVgm(v, options), options);
 }

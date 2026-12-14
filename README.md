@@ -21,7 +21,7 @@ A Node project with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and its audio thread (`player-worklet.js`) |
-| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`); `index.js` gathers them as one object |
+| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`); `index.js` gathers them as one object |
 | `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js` and `vgm2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes and VGM logs to `.rsng` from the command line, on the same library |
 | `engine/player.wasm` | the audio engine, prebuilt (see [Licences](#licences)) |
 | `banks/dmxopl3/` | the General MIDI instruments (DMXOPL3, MIT) |
@@ -142,8 +142,19 @@ top-level declarations, and top-level names unique across `src/`.
   an instrument field by field: ratio, detune, level, feedback, the
   envelope from the chip's rates with key scaling, the LFO, the L/R output.
   The log's loop point is the song's loop. Not carried over: SSG-EG
-  envelopes, channel 3's separate operator frequencies, and any other chip
-  in the log. `converters/vgm2rsng.js` converts VGM logs with the same code.
+  envelopes, channel 3's separate operator frequencies, and any chip in the
+  log not read here. `converters/vgm2rsng.js` converts VGM logs with the same code.
+- **Other FM chips in VGM logs** (`src/fm.js`): the YM2151 (OPM, arcade
+  boards and the X68000), the YM2413 (OPLL, the Master System's FM unit and
+  MSX-MUSIC), the YM3812 (OPL2), YM3526 (OPL), Y8950 (MSX-AUDIO) and YMF262
+  (OPL3, with its 4-op mode). The YM2151 maps field by field as the YM2612
+  does; the OPL chips' channels go through the General MIDI bank's OPL
+  mapping (`wopl.js`), and the YM2413's 15 ROM instruments (as dumped in
+  emu2413, MIT) and the game's own are read as OPL registers. Rhythm mode's
+  five drums each get a channel. All chips in a log share the 16 channels;
+  where a log has more, the notes are packed onto those left and the notice
+  says so, with any notes cut short. Not carried over: key scale level, the
+  Y8950's ADPCM samples, a second chip of the same kind.
 - **Columns:** note (or release), instrument, volume, one effect:
   `0xy` arpeggio, `1xx` / `2xx` pitch slide, `3xx` slide to the note,
   `4xy` vibrato, `Axy` volume slide, `Fxx` tempo. 0, 1, 2, 4 and A last for
@@ -200,7 +211,10 @@ crossings as the chip does; SID tunes made in the test (a PSID, the same
 music as an RSID on a raster interrupt, and one playing samples through the
 volume register) give the same notes, their loop and one shared sample. A VGM
 log made in the test, plain and gzipped, gives its FM notes on a grid, its
-square, its loop point and one shared DAC sample. The
+square, its loop point and one shared DAC sample; logs of the YM2151, the
+YM2413 (ROM and own tones, rhythm mode, with an SN76489), the YM3812 and
+Y8950, and the YMF262 (a 4-op voice, 17 voices packed onto 16) give their
+notes, instruments and loop. The
 command-line converters give the same songs, and the
 page's joined copy of the library has the same names and writes the same
 bytes as the modules.
@@ -220,5 +234,8 @@ Pages (`.github/workflows/pages.yml`). Pull requests run the tests only.
 - **`banks/dmxopl3/`:** DMXOPL3 by Shannon Freeman, MIT
   (`banks/dmxopl3/LICENSE`). A song converted from MIDI carries the bank's
   notice in its `LICN`.
+- **The YM2413's built-in instruments** in `src/fm.js`: the ROM patch table
+  as dumped in emu2413 1.7.1 by Mitsutaka Okazaki (MIT,
+  https://github.com/digital-sound-antiques/emu2413).
 - **`test/fixtures/martin-galway/`:** Martin Galway's music, GPL-3.0
   (`test/fixtures/martin-galway/README.md`).

@@ -26,9 +26,10 @@ import { isMidi, keepUsedInstruments, midiChannels, readMidi } from './midi.js';
 import { C64, Cpu6510 } from './c64.js';
 import { isSid, readSid, readSidFile, runSid } from './sid.js';
 import { gunzip, inflateRaw, isGzip } from './inflate.js';
+import { FM_CHIPS } from './fm.js';
 import { isVgm, readVgm, readVgmFile, runVgm } from './vgm.js';
 
 const RSNG = {
-  CH, COMMAND_NAMES, crc32, readContainer, writeContainer, readSong, readMod, isMod, readTracked, isS3m, isXm, isIt, readMidi, isMidi, readSid, isSid, readSidFile, runSid, C64, Cpu6510, readVgm, isVgm, readVgmFile, runVgm, gunzip, inflateRaw, isGzip, midiChannels, gmBank, keepUsedInstruments, BANK_NOTICE, writeSong, writePlay, playOrder, compileSong, tickMs, chase, entryBytes, newSong, newPattern, emptyCell, cellEmpty, setChannels, setRows, defaultInstruments, makeInstrument, OP_FIELDS, INST_FIELDS, WAVES, WAVE_SAMPLE, WAVE_TABLE, OP_TABLE_SMOOTH, NO_WAVE, SAMPLE_FORMATS, TABLE_SHAPES, newTable, newSample, shapeTable, quantizeTable, setTableLength, sampleFrame, waveUsers, getU32, setU32, FILTERS, getField, setField, envMs, msEnv, noteName, hex2, rawName, FX_LETTERS, flattenChannel, NO_LOOP, INSTRUMENT_SIZE, EXTRA, SWEEP_MODES, PATCH_FIELDS, decodeExtra, encodeExtra, defaultExtra,
+  CH, COMMAND_NAMES, crc32, readContainer, writeContainer, readSong, readMod, isMod, readTracked, isS3m, isXm, isIt, readMidi, isMidi, readSid, isSid, readSidFile, runSid, C64, Cpu6510, readVgm, isVgm, readVgmFile, runVgm, FM_CHIPS, gunzip, inflateRaw, isGzip, midiChannels, gmBank, keepUsedInstruments, BANK_NOTICE, writeSong, writePlay, playOrder, compileSong, tickMs, chase, entryBytes, newSong, newPattern, emptyCell, cellEmpty, setChannels, setRows, defaultInstruments, makeInstrument, OP_FIELDS, INST_FIELDS, WAVES, WAVE_SAMPLE, WAVE_TABLE, OP_TABLE_SMOOTH, NO_WAVE, SAMPLE_FORMATS, TABLE_SHAPES, newTable, newSample, shapeTable, quantizeTable, setTableLength, sampleFrame, waveUsers, getU32, setU32, FILTERS, getField, setField, envMs, msEnv, noteName, hex2, rawName, FX_LETTERS, flattenChannel, NO_LOOP, INSTRUMENT_SIZE, EXTRA, SWEEP_MODES, PATCH_FIELDS, decodeExtra, encodeExtra, defaultExtra,
 };
 export default RSNG;

@@ -26,6 +26,9 @@
 //      volume register): their notes, loop, samples and the converter;
 //   12. a VGM log made here (FM notes, a square, DAC samples, a loop point),
 //      plain and gzipped: its notes, grid, loop, samples and the converter.
+//   13. VGM logs of the other FM chips made here (YM2151; YM2413 with an
+//      SN76489, its ROM and own tones and rhythm; YM3812 and Y8950; YMF262 in
+//      4-op mode on 17 channels, packed onto 16): notes, instruments, loop.
 
 import fs from 'fs';
 import path from 'path';
@@ -638,6 +641,108 @@ let modBytes = null, modBest = null;
     const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 't.rsng'))).buffer);
     check(json(moduleNotes(cli, 3000)) === json(moduleNotes(vb, 3000)), 'vgm2rsng.js: the same song from the command line');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+// 13. VGM logs of the other FM chips (src/fm.js), made here
+{
+  const colNotes = (s, ch, n) => s.patterns[s.order[0]].cells[ch].map((c, r) => (c && c.note !== null ? `${r}:${c.note}` : null)).filter(Boolean).slice(0, n);
+  const allNotes = (s) => moduleNotes(s, 1e9).flat();
+  const fmLog = (clocks, build) => {            // a VGM 1.71 log: build({ w, frame, loop }), a frame a 1/60 s wait
+    const cmd = [], st = { frames: 0, loopAt: -1, loopFrame: 0 };
+    build({ w: (...b) => cmd.push(...b), frame: () => { cmd.push(0x62); st.frames++; }, loop: () => { st.loopAt = cmd.length; st.loopFrame = st.frames; } });
+    cmd.push(0x66);
+    const V = new Uint8Array(0x100 + cmd.length), hd = new DataView(V.buffer);
+    V.set(Buffer.from('Vgm '), 0); hd.setUint32(4, V.length - 4, true); hd.setUint32(8, 0x171, true); hd.setUint32(0x34, 0x100 - 0x34, true);
+    hd.setUint32(0x18, st.frames * 735, true); hd.setUint32(0x24, 60, true);
+    if (st.loopAt >= 0) { hd.setUint32(0x1C, 0x100 + st.loopAt - 0x1C, true); hd.setUint32(0x20, (st.frames - st.loopFrame) * 735, true); }
+    for (const [o, c] of clocks) hd.setUint32(o, c, true);
+    V.set(cmd, 0x100);
+    return V;
+  };
+  const stable = (sg, what) => { const out = R.writeSong(sg); check(same(R.writeSong(R.readSong(out.buffer)), out), `${what}: written and read back stably`); };
+  // YM2151: channel 1 on algorithm 7, KC 4A (A4) and on, a note every 4 frames from the loop point
+  const opm = fmLog([[0x30, 3579545]], ({ w, frame, loop }) => {
+    const r = (a, v) => w(0x54, a, v);
+    r(0x20, 0xC7);
+    for (let s = 0; s < 4; s++) { r(0x40 + 8 * s, 1); r(0x60 + 8 * s, s === 3 ? 0 : 127); r(0x80 + 8 * s, 31); r(0xA0 + 8 * s, 0); r(0xC0 + 8 * s, s === 0 ? 0x40 : 0); r(0xE0 + 8 * s, 0x0F); }
+    loop();
+    for (let f = 0; f < 16; f++) {
+      if (f % 4 === 0) { r(0x08, 0); r(0x28, [0x4A, 0x4E, 0x54, 0x5A][f / 4]); r(0x30, 0); r(0x08, 0x78); }
+      frame();
+    }
+  });
+  const mb = R.readVgm(opm), mx = R.readVgm(opm, { exact: true }), mi = mb.instruments.find((x) => /^YM2151/.test(x.name));
+  check(mb.channels === 1 && mb.ticksPerRow === 4 && json(colNotes(mb, 0, 4)) === json(['0:69', '1:72', '2:76', '3:81']) && mb.loop === 0,
+    'VGM YM2151: KC 4A is A4, a note every 4 frames on a row each, only the channel used, the loop point the loop');
+  check(json(moduleNotes(mb, 3000)) === json(moduleNotes(mx, 3000)), 'VGM YM2151: exact import plays the same notes at the same times');
+  check(mi && mi.bytes[80] === 7 && mi.bytes[63] === 255 && mi.bytes[3] < 10 && mi.bytes[41] === 2 && mi.bytes[1] === 3 && (mi.bytes[2] << 24 >> 24) === -102,
+    'VGM YM2151: the sound an instrument: algorithm 7, C2 loud, MUL 1 as ratio 2, DT2 1 as ratio 3 less 102 cents');
+  check(!mb.lost.some((l) => /YM2151/.test(l)), 'VGM YM2151: not listed as left out');
+  stable(mb, 'VGM YM2151');
+  // YM2413 with an SN76489 (Master System): ROM violin on channel 1, its own tone on 2, the bass drum in rhythm mode
+  const opll = fmLog([[0x0C, 3579545], [0x10, 3579545]], ({ w, frame, loop }) => {
+    const r = (a, v) => w(0x51, a, v), fn = [[172, 4], [217, 4], [258, 4], [172, 5]];
+    w(0x50, 0x80 | (428 & 15), 0x50, 428 >> 4, 0x50, 0x90);
+    r(0x00, 0x02); r(0x02, 0x10); r(0x04, 0xF0); r(0x05, 0xF0); r(0x06, 0x0F); r(0x07, 0x0F);   // the own tone: modulator MULT 2
+    r(0x30, 0x10); r(0x31, 0x00); r(0x16, 172); r(0x26, 4 << 1); r(0x36, 0); r(0x0E, 0x20);
+    loop();
+    for (let f = 0; f < 16; f++) {
+      if (f % 4 === 0) { const [n, b] = fn[f / 4]; r(0x20, b << 1 | n >> 8); r(0x10, n & 255); r(0x20, 0x10 | b << 1 | n >> 8); }
+      if (f === 4) { r(0x11, 172); r(0x21, 0x10 | 4 << 1); }
+      if (f % 8 === 0) { r(0x0E, 0x20); r(0x0E, 0x30); }
+      frame();
+    }
+  });
+  const lb = R.readVgm(opll), vio = lb.instruments.find((x) => x.name === 'YM2413 Violin'), own = lb.instruments.find((x) => x.name === 'YM2413 Own tone');
+  const bd = lb.order.flatMap((k) => lb.patterns[k].cells[6]).map((c, r) => (c && c.note !== null ? r : -1)).filter((r) => r >= 0);
+  check(lb.channels === 7 && json(colNotes(lb, 4, 4)) === json(['0:60', '1:64', '2:67', '3:72']) && lb.loop === 0 && colNotes(lb, 0, 1)[0] === '0:' + Math.round(69 + 12 * Math.log2(3579545 / (32 * 428) / 440)),
+    'VGM YM2413: the SN76489 on channels 1-4, the YM2413\'s notes on 5 at the nearest pitch, the loop point the loop');
+  check(vio && vio.bytes[80] === 4 && vio.bytes[1] === 2 && vio.bytes[7] === 255 && vio.bytes[23] === 255 && own && own.bytes[1] === 4,
+    'VGM YM2413: ROM violin as 2-op FM (MULT 1, feedback 7, volume 0 loud); the own tone from registers 0-7 (MULT 2)');
+  check(bd.length === 2 && bd[1] - bd[0] === 2 && lb.instruments[lb.patterns[lb.order[0]].cells[6][bd[0]].inst].name === 'YM2413 Bass drum',
+    'VGM YM2413: rhythm mode\'s bass drum on a channel of its own, every 8 frames');
+  stable(lb, 'VGM YM2413');
+  // YM3812 and the same writes to a Y8950: WSE lets the carrier play wave 1 on the OPL2 only
+  const oplMusic = (cmd) => ({ w, frame, loop }) => {
+    const r = (a, v) => w(cmd, a, v), fn = [[580, 4], [345, 5], [435, 5], [580, 5]];
+    r(0x01, 0x20); r(0x20, 1); r(0x23, 1); r(0x40, 0x10); r(0x43, 0); r(0x60, 0xF0); r(0x63, 0xF0); r(0x80, 0x0F); r(0x83, 0x0F);
+    r(0xE3, 1); r(0xC0, 0x0E);
+    loop();
+    for (let f = 0; f < 16; f++) {
+      if (f % 4 === 0) { const [n, b] = fn[f / 4]; r(0xB0, b << 2 | n >> 8); r(0xA0, n & 255); r(0xB0, 0x20 | b << 2 | n >> 8); }
+      frame();
+    }
+  };
+  const o2 = R.readVgm(fmLog([[0x50, 3579545]], oplMusic(0x5A))), y8 = R.readVgm(fmLog([[0x58, 3579545]], oplMusic(0x5C)));
+  const i2 = o2.instruments.find((x) => /^YM3812/.test(x.name)), i8 = y8.instruments.find((x) => /^Y8950/.test(x.name));
+  check(o2.channels === 1 && json(colNotes(o2, 0, 4)) === json(['0:69', '1:72', '2:76', '3:81']) && o2.loop === 0 && json(moduleNotes(o2, 3000)) === json(moduleNotes(y8, 3000)),
+    'VGM YM3812 and Y8950: F-number and block to the nearest note, the loop point the loop, both the same notes');
+  check(i2 && i2.bytes[80] === 4 && i2.bytes[7] === 255 && i2.bytes[20] === 7 && i8 && i8.bytes[20] === 0,
+    'VGM YM3812: 2-op FM, feedback 7, the carrier on half sine (WSE); the Y8950 has only the sine');
+  stable(o2, 'VGM YM3812');
+  // YMF262: OPL3 mode, channels 1 and 4 as one 4-op voice, 17 voices in all, one after another, then all at once
+  const chans = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+  const opl3 = fmLog([[0x5C, 14318180]], ({ w, frame }) => {
+    const r = (ch, a, v) => w(ch >= 9 ? 0x5F : 0x5E, a, v), MOD = [0, 1, 2, 8, 9, 10, 16, 17, 18];
+    w(0x5F, 0x05, 0x01); w(0x5F, 0x04, 0x01);
+    for (let ch = 0; ch < 18; ch++) {
+      const m = MOD[ch % 9];
+      for (const s of [m, m + 3]) { r(ch, 0x20 + s, 1); r(ch, 0x40 + s, s === m && ch !== 0 && ch !== 3 ? 0x10 : 0); r(ch, 0x60 + s, 0xF0); r(ch, 0x80 + s, 0x0F); }
+      r(ch, 0xC0 + ch % 9, 0x30); r(ch, 0xA0 + ch % 9, 580 & 255);
+    }
+    const key = (ch, on) => r(ch, 0xB0 + ch % 9, (on ? 0x20 : 0) | 4 << 2 | 580 >> 8);
+    for (let f = 0; f < 24; f++) {
+      if (f < 17) key(chans[f], true);
+      if (f > 0 && f <= 17) key(chans[f - 1], false);
+      if (f === 20) chans.forEach((ch) => key(ch, true));
+      frame();
+    }
+  });
+  const o3 = R.readVgm(opl3), n3 = allNotes(o3), four = o3.instruments.find((x) => /^YMF262 4-op/.test(x.name));
+  check(o3.channels === 16 && n3.length === 17 + 16 && n3.every((x) => /:69$/.test(x)),
+    'VGM YMF262: 17 voices packed onto 16 channels, every note kept but the one with no channel left');
+  check(o3.lost.some((l) => /17 channels are packed onto 16.*one note is cut short/.test(l)), 'VGM YMF262: the packing and the cut note told');
+  check(four && four.bytes[80] === 0 && [0, 20, 40, 60].every((o) => four.bytes[o + 3] === 255), 'VGM YMF262: channels 1 and 4 as one 4-op FM voice (algorithm 0)');
+  stable(o3, 'VGM YMF262');
 }
 console.log(`${checks - failed}/${checks} checks passed`);
 process.exit(failed ? 1 : 0);

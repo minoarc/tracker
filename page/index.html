@@ -990,7 +990,10 @@ const HELP_TABS = {
       wrote to its sound chips, with the times, so it is read as it is: the YM2612's six FM channels (four operators and
       the same eight algorithms as this synth, so each sound becomes an instrument field by field), the SN76489's three
       squares and its noise, and samples played through the DAC on a channel of their own. Its loop point is the song's
-      loop. As with SID tunes, the patterns are worked out from the sound.</p>`,
+      loop. As with SID tunes, the patterns are worked out from the sound. Logs of the other FM chips open the same
+      way: the YM2151 (arcade, X68000), the YM2413 (Master System FM, MSX) with its built-in instruments and rhythm
+      mode, and the OPL chips (YM3812, YM3526, Y8950, YMF262 with its 4-op voices); all chips in a log share the 16
+      channels, and notes are packed onto them when there are more.</p>`,
 };
 let helpTab = 'Instruments';
 function renderHelp() {
