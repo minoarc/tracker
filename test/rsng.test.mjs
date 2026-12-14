@@ -29,6 +29,9 @@
 //   13. VGM logs of the other FM chips made here (YM2151; YM2413 with an
 //      SN76489, its ROM and own tones and rhythm; YM3812 and Y8950; YMF262 in
 //      4-op mode on 17 channels, packed onto 16): notes, instruments, loop.
+//   14. an NSF made here (a 6502 program playing the pulse, triangle, noise
+//      and DMC), the same as an NSFe, and a VGM log of the NES APU: their
+//      notes, loop, the shared DMC sample and the converter.
 
 import fs from 'fs';
 import path from 'path';
@@ -743,6 +746,94 @@ let modBytes = null, modBest = null;
   check(o3.lost.some((l) => /17 channels are packed onto 16.*one note is cut short/.test(l)), 'VGM YMF262: the packing and the cut note told');
   check(four && four.bytes[80] === 0 && [0, 20, 40, 60].every((o) => four.bytes[o + 3] === 255), 'VGM YMF262: channels 1 and 4 as one 4-op FM voice (algorithm 0)');
   stable(o3, 'VGM YMF262');
+}
+// 14. NES music: an NSF, an NSFe and a VGM log of the NES APU, made here
+{
+  const NTSC = 1789773, hzs = [261.6256, 329.6276, 391.9954, 523.2511];
+  const pp = hzs.map((f) => Math.round(NTSC / (16 * f)) - 1), tp = hzs.map((f) => Math.round(NTSC / (32 * f)) - 1);
+  const dmcBytes = Array.from({ length: 17 }, (_, k) => (k < 8 ? 0xFF : 0x00));
+  const rom = new Uint8Array(0x4100);
+  const sta = (a) => [0x8D, a & 0xFF, a >> 8], lda = (v) => [0xA9, v];
+  rom.set([...lda(0x0F), ...sta(0x4015), ...lda(0xBF), ...sta(0x4000), ...lda(0x08), ...sta(0x4001), ...lda(0xFF), ...sta(0x4008),
+    ...lda(0x02), ...sta(0x400C), ...lda(0x05), ...sta(0x400E), ...lda(0x0F), ...sta(0x4010), ...lda(0x00), ...sta(0x4012),
+    ...lda(0x01), ...sta(0x4013), ...lda(0), 0x85, 0x00, 0x85, 0x01, 0x60], 0);           // init at $8000
+  const play = [0xC6, 0x00, 0x10, 0x00, ...lda(3), 0x85, 0x00, 0xA6, 0x01,
+    0xBD, 0x00, 0x81, ...sta(0x4002), 0xBD, 0x04, 0x81, ...sta(0x4003), 0xBD, 0x08, 0x81, ...sta(0x400A), 0xBD, 0x0C, 0x81, ...sta(0x400B),
+    ...lda(0x08), ...sta(0x400F), 0x8A, 0x29, 0x01, 0xD0, 0x05, ...lda(0x1F), ...sta(0x4015),
+    0xE8, 0xE0, 0x04, 0xD0, 0x02, 0xA2, 0x00, 0x86, 0x01, 0x60];
+  play[3] = play.length - 4 - 1;                         // BPL to the RTS
+  rom.set(play, 0x40);                                   // play at $8040
+  pp.forEach((p, k) => { rom[0x100 + k] = p & 0xFF; rom[0x104 + k] = (p >> 8) | 0x08; });
+  tp.forEach((p, k) => { rom[0x108 + k] = p & 0xFF; rom[0x10C + k] = (p >> 8) | 0x08; });
+  rom.set(dmcBytes, 0x4000);                             // the DMC's sample at $C000
+  const h = new Uint8Array(0x80), hd = new DataView(h.buffer);
+  h.set(Buffer.from('NESM\x1A'), 0); h[5] = 1; h[6] = 2; h[7] = 1; hd.setUint16(8, 0x8000, true); hd.setUint16(0x0A, 0x8000, true);
+  hd.setUint16(0x0C, 0x8040, true); h.set(Buffer.from('Test tune'), 0x0E); h.set(Buffer.from('Tester'), 0x2E); h.set(Buffer.from('2026 here'), 0x4E);
+  hd.setUint16(0x6E, 16639, true);
+  const N = new Uint8Array(0x80 + rom.length); N.set(h); N.set(rom, 0x80);
+  const head = R.readNsfFile(N);
+  check(R.isNsf(N) && head.init === 0x8000 && head.play === 0x8040 && head.songs === 2 && head.name === 'Test tune' && !head.pal && !head.banks,
+    'NSF: the header read');
+  const colNotes = (s, ch, n) => s.patterns[s.order[0]].cells[ch].map((c, r) => (c && c.note !== null ? `${r}:${c.note}` : null)).filter(Boolean).slice(0, n);
+  const nb = R.readNsf(N, { maxSeconds: 30 }), nx = R.readNsf(N, { maxSeconds: 30, exact: true });
+  const four = json(['0:60', '1:64', '2:67', '3:72']);
+  check(nb.channels === 5 && nb.ticksPerRow === 4 && json(colNotes(nb, 0, 4)) === four && json(colNotes(nb, 2, 4)) === four &&
+    nb.loop === 0 && nb.patterns[nb.order[0]].rows === 4, 'NSF: best effort: pulse and triangle notes every 4 frames, a row each, the 16-frame loop found');
+  check(json(colNotes(nx, 0, 4)) === json(['0:60', '4:64', '8:67', '12:72']) && json(moduleNotes(nb, 3000)) === json(moduleNotes(nx, 3000)),
+    'NSF: exact import: one frame a row, the same notes at the same times as best effort');
+  const insOf = (s, ch) => s.patterns[s.order[0]].cells[ch].filter((c) => c && c.inst !== null).map((c) => s.instruments[c.inst].name);
+  check(colNotes(nb, 3, 8).length === 4 && insOf(nb, 0)[0] === 'Pulse 50%' && insOf(nb, 2)[0] === 'Triangle' && insOf(nb, 3)[0] === 'Noise (envelope)',
+    'NSF: the noise struck by its envelope restarts; the sounds named by duty, wave and envelope');
+  const dh = nx.order.flatMap((k) => nx.patterns[k].cells[4]).map((c, r) => (c && c.note === 60 ? r : -1)).filter((r) => r >= 0);
+  check(nx.waves.length === 1 && nx.waves[0].frames === 17 * 8 && nx.waves[0].rate === Math.round(NTSC / 54) && dh.length >= 2 && dh.every((r, k) => !k || r - dh[k - 1] === 8),
+    'NSF: the DMC\'s sample rendered from its deltas, one shared by every hit, a hit every 8 frames');
+  check(/^The song is rebuilt from what the tune wrote to the NES APU/.test(nb.lost[0]) && /song 2 of 2/.test(R.readNsf(N, { song: 2, seconds: 1 }).notes[0]),
+    'NSF: always told it is rebuilt; a song picked by number');
+  for (const [sg, what] of [[nb, 'best effort'], [nx, 'exact']]) {
+    const out = R.writeSong(sg);
+    check(same(R.writeSong(R.readSong(out.buffer)), out), `NSF (${what}): written and read back stably`);
+  }
+  // the same tune as an NSFe
+  const chunk = (id, data) => { const c = new Uint8Array(8 + data.length); new DataView(c.buffer).setUint32(0, data.length, true); c.set(Buffer.from(id), 4); c.set(data, 8); return c; };
+  const info = new Uint8Array(10); new DataView(info.buffer).setUint16(0, 0x8000, true); new DataView(info.buffer).setUint16(2, 0x8000, true);
+  new DataView(info.buffer).setUint16(4, 0x8040, true); info[8] = 1;
+  const E = Uint8Array.from([...Buffer.from('NSFE'), ...chunk('INFO', info), ...chunk('DATA', rom), ...chunk('auth', Buffer.from('Test tune\0Tester\0\0\0')), ...chunk('NEND', [])]);
+  const ne = R.readNsf(E, { maxSeconds: 30 });
+  check(R.isNsfe(E) && ne.name === 'Test tune' && ne.auth === 'Tester' && json(moduleNotes(ne, 3000)) === json(moduleNotes(nb, 3000)), 'NSFe: the same tune gives the same song');
+  // a VGM log of the NES APU playing the same: writes each frame, the DMC's sample in a RAM data block
+  const cmd = [], w = (...b) => cmd.push(...b), apu = (r, v) => w(0xB4, r, v);
+  w(0x67, 0x66, 0xC2, 19, 0, 0, 0, 0x00, 0xC0, ...dmcBytes);
+  for (const [r, v] of [[0x15, 0x0F], [0, 0xBF], [1, 0x08], [8, 0xFF], [0x0C, 0x02], [0x0E, 0x05], [0x10, 0x0F], [0x12, 0], [0x13, 1]]) apu(r, v);
+  const loopAt = 0x100 + cmd.length;
+  for (let f = 0; f < 16; f++) {
+    if (f % 4 === 0) {
+      const k = f / 4;
+      apu(2, pp[k] & 0xFF); apu(3, (pp[k] >> 8) | 8); apu(0x0A, tp[k] & 0xFF); apu(0x0B, (tp[k] >> 8) | 8); apu(0x0F, 8);
+      if (f % 8 === 0) apu(0x15, 0x1F);
+    }
+    w(0x62);
+  }
+  w(0x66);
+  const V = new Uint8Array(0x100 + cmd.length), vd = new DataView(V.buffer);
+  V.set(Buffer.from('Vgm '), 0); vd.setUint32(4, V.length - 4, true); vd.setUint32(8, 0x161, true); vd.setUint32(0x18, 16 * 735, true);
+  vd.setUint32(0x1C, loopAt - 0x1C, true); vd.setUint32(0x20, 16 * 735, true); vd.setUint32(0x24, 60, true); vd.setUint32(0x34, 0x100 - 0x34, true);
+  vd.setUint32(0x84, NTSC, true); V.set(cmd, 0x100);
+  const vb = R.readVgm(V), vx = R.readVgm(V, { exact: true });
+  check(vb.channels === 5 && vb.ticksPerRow === 4 && json(colNotes(vb, 0, 4)) === four && json(colNotes(vb, 2, 4)) === four && vb.loop === 0 &&
+    /NES APU/.test(vb.notes[0]), 'VGM (NES APU): pulse and triangle notes on a grid, the log\'s loop point the loop');
+  const vh = vx.order.flatMap((k) => vx.patterns[k].cells[4]).map((c, r) => (c && c.note === 60 ? r : -1)).filter((r) => r >= 0);
+  check(vx.waves.length === 1 && vx.waves[0].frames === 17 * 8 && vh.length >= 2 && vh.every((r, k) => !k || r - vh[k - 1] === 8) &&
+    json(moduleNotes(vb, 3000)) === json(moduleNotes(vx, 3000)), 'VGM (NES APU): the DMC\'s sample from the RAM block, a hit every 8 frames; exact the same notes');
+  const out = R.writeSong(vb);
+  check(same(R.writeSong(R.readSong(out.buffer)), out), 'VGM (NES APU): written and read back stably');
+  const tmp = fs.mkdtempSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '.nsf-'));
+  try {
+    fs.writeFileSync(path.join(tmp, 't.nsf'), N);
+    const { execFileSync } = await import('child_process');
+    execFileSync(process.execPath, [path.join(WEB, 'converters', 'nsf2rsng.js'), path.join(tmp, 't.nsf'), '-o', path.join(tmp, 't.rsng')], { stdio: 'pipe' });
+    const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 't.rsng'))).buffer);
+    check(json(moduleNotes(cli, 3000)) === json(moduleNotes(nb, 3000)) && cli.name === 'Test tune' && cli.auth === 'Tester', 'nsf2rsng.js: the same song from the command line');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 console.log(`${checks - failed}/${checks} checks passed`);
 process.exit(failed ? 1 : 0);

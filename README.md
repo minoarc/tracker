@@ -2,7 +2,7 @@
 
 A pattern tracker for Minoarc songs (`.rsng`) that runs in the browser: write,
 open, play and save songs, and open MIDI files, tracker modules (MOD, S3M,
-XM, IT), C64 SID tunes and Mega Drive / Genesis VGM logs, converted on opening. Files are read in the browser and never
+XM, IT), C64 SID tunes, Mega Drive / Genesis VGM logs and NES tunes (NSF), converted on opening. Files are read in the browser and never
 uploaded.
 
 **Live:** https://minoarc.com/tracker/
@@ -21,8 +21,8 @@ A Node project with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and its audio thread (`player-worklet.js`) |
-| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`); `index.js` gathers them as one object |
-| `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js` and `vgm2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes and VGM logs to `.rsng` from the command line, on the same library |
+| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`); `index.js` gathers them as one object |
+| `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js`, `vgm2rsng.js` and `nsf2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes, VGM logs and NES tunes to `.rsng` from the command line, on the same library |
 | `engine/player.wasm` | the audio engine, prebuilt (see [Licences](#licences)) |
 | `banks/dmxopl3/` | the General MIDI instruments (DMXOPL3, MIT) |
 | `scripts/build.mjs` | builds `dist/index.html`: the page with the engine, the worklet, the library (its modules joined into one script) and the bank inlined |
@@ -38,6 +38,7 @@ npm run midi2rsng -- tune.mid -o tune.rsng   # a MIDI file to a song
 npm run mod2rsng -- tune.it -o tune.rsng     # a module (MOD, S3M, XM, IT) to a song; --exact plays it tick by tick
 npm run sid2rsng -- tune.sid -o tune.rsng    # a SID tune to a song; --song N for a subtune, --seconds S for a fixed length
 npm run vgm2rsng -- tune.vgz -o tune.rsng    # a VGM log (.vgm, .vgz) to a song; --seconds S for a fixed length
+npm run nsf2rsng -- tune.nsf -o tune.rsng    # an NES tune (.nsf, .nsfe) to a song; --song N, --seconds S, --exact as for SID
 ```
 
 The library's modules keep to a form `scripts/build.mjs` joins without a bundler:
@@ -155,6 +156,22 @@ top-level declarations, and top-level names unique across `src/`.
   where a log has more, the notes are packed onto those left and the notice
   says so, with any notes cut short. Not carried over: key scale level, the
   Y8950's ADPCM samples, a second chip of the same kind.
+- **NES tunes** (`.nsf`, `.nsfe`) open too, and VGM logs of the NES APU.
+  An NSF is a program like a SID tune: it runs on an emulated 2A03 (`src/nes.js`:
+  the 6510 of `src/c64.js` without decimal mode, the NSF memory map with
+  its 4 KB bank switching, and the APU's length counters, envelopes, sweeps,
+  linear counter and DMC), init once and play every frame. Each tick the
+  channels are read as they stand: pulse 1, pulse 2, the triangle and the
+  noise each a channel, a note at the nearest pitch where a channel starts
+  to sound, its envelope restarts or a new pitch holds three ticks, bends
+  for quicker pitch changes and sweeps, each sound (duty, envelope, noise
+  mode) an instrument with duty changes during a note as patches. The DMC's
+  1-bit delta samples (and samples written straight to its level) are
+  rendered to 8-bit PCM, equal ones shared, on channel 5. The end and the
+  loop are found as for a SID tune; a VGM log's own loop point is its loop.
+  Not carried over: expansion chips (VRC6, VRC7, FDS, MMC5, N163, Sunsoft
+  5B), the APU's non-linear mix, NSF2 IRQs. `converters/nsf2rsng.js`
+  converts NES tunes with the same code.
 - **Columns:** note (or release), instrument, volume, one effect:
   `0xy` arpeggio, `1xx` / `2xx` pitch slide, `3xx` slide to the note,
   `4xy` vibrato, `Axy` volume slide, `Fxx` tempo. 0, 1, 2, 4 and A last for
@@ -214,7 +231,10 @@ log made in the test, plain and gzipped, gives its FM notes on a grid, its
 square, its loop point and one shared DAC sample; logs of the YM2151, the
 YM2413 (ROM and own tones, rhythm mode, with an SN76489), the YM3812 and
 Y8950, and the YMF262 (a 4-op voice, 17 voices packed onto 16) give their
-notes, instruments and loop. The
+notes, instruments and loop.
+An NSF made in the test
+(pulse, triangle, noise and DMC), the same as an NSFe and as a VGM log of
+the NES APU, gives its notes, loop and one shared DMC sample. The
 command-line converters give the same songs, and the
 page's joined copy of the library has the same names and writes the same
 bytes as the modules.

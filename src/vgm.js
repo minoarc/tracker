@@ -35,6 +35,7 @@ import { OP_SAMPLE_NEAREST } from './mod.js';
 import { sidTiming } from './sid.js';
 import { gunzip, isGzip } from './inflate.js';
 import { FM_CHIP_NAMES, fmChannels, fmClocks, fmIsWrite, fmRecorder } from './fm.js';
+import { nesVgm, nesVgmClock } from './nes.js';
 
 export const VGM_RATE = 44100;
 export const VGM_DAC_RATE = 22050;
@@ -421,6 +422,7 @@ export function vgmSong(v, rec, options = {}) {
 // A VGM log as a song. options: seconds, exact.
 export function readVgm(buf, options = {}) {
   const v = readVgmFile(buf);
+  if (nesVgmClock(v) && !v.ymClock && !v.psgClock && !Object.values(v.fm).some(Boolean)) return nesVgm(v, vgmCmdLen, options);   // the NES APU: nes.js
   if (!v.ymClock && !v.psgClock && !Object.values(v.fm).some(Boolean))
     throw new Error(`this VGM log has none of the chips read here (YM2612, SN76489, ${FM_CHIP_NAMES.join(', ')})${v.others.length ? ` (it has the ${v.others.join(', ')})` : ''}`);
   return vgmSong(v, runVgm(v, options), options);
