@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-// Convert a VGM log (.vgm, or gzipped .vgz) of Sega Mega Drive / Genesis
-// music into a Minoarc song (.rsng, the Minoarc song format), with the same
+// Convert a VGM log (.vgm, or gzipped .vgz) into a Minoarc song (.rsng, the Minoarc song format), with the same
 // code the web tracker opens VGM logs with (src/vgm.js):
 //
 //     node converters/vgm2rsng.js tune.vgz [-o tune.rsng] [--seconds S] [--exact]
 //          [--name TEXT] [--auth TEXT] [--licn TEXT] [--desc TEXT]
 //
-// The log's register writes become a song: the YM2612's six FM channels,
-// the SN76489's three squares and its noise, and samples played through the
-// DAC on a channel of their own. The log's loop point is the song's loop;
+// The log's register writes become a song, every chip read here sharing the
+// 16 channels: the Mega Drive's YM2612 (its DAC samples on a channel of their
+// own) and SN76489, the AY-3-8910 / YM2149, the YM2151, YM2413 and OPL chips
+// (src/fm.js), the NES APU (src/nes.js) and the Game Boy (src/gb.js). The
+// log's loop point is the song's loop;
 // --seconds cuts it to a fixed length instead.
 //
 // The GD3 tag names the composer and the game, not a licence: pass the
