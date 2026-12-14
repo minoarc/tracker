@@ -2,7 +2,7 @@
 
 A pattern tracker for Minoarc songs (`.rsng`) that runs in the browser: write,
 open, play and save songs, and open MIDI files, tracker modules (MOD, S3M,
-XM, IT) and C64 SID tunes, converted on opening. Files are read in the browser and never
+XM, IT), C64 SID tunes and Mega Drive / Genesis VGM logs, converted on opening. Files are read in the browser and never
 uploaded.
 
 **Live:** https://minoarc.com/tracker/
@@ -21,8 +21,8 @@ A Node project with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and its audio thread (`player-worklet.js`) |
-| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`); `index.js` gathers them as one object |
-| `converters/` | `midi2rsng.js`, `mod2rsng.js` and `sid2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT) and SID tunes to `.rsng` from the command line, on the same library |
+| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`); `index.js` gathers them as one object |
+| `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js` and `vgm2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes and VGM logs to `.rsng` from the command line, on the same library |
 | `engine/player.wasm` | the audio engine, prebuilt (see [Licences](#licences)) |
 | `banks/dmxopl3/` | the General MIDI instruments (DMXOPL3, MIT) |
 | `scripts/build.mjs` | builds `dist/index.html`: the page with the engine, the worklet, the library (its modules joined into one script) and the bank inlined |
@@ -37,6 +37,7 @@ npm run serve                                # http://127.0.0.1:8000/
 npm run midi2rsng -- tune.mid -o tune.rsng   # a MIDI file to a song
 npm run mod2rsng -- tune.it -o tune.rsng     # a module (MOD, S3M, XM, IT) to a song; --exact plays it tick by tick
 npm run sid2rsng -- tune.sid -o tune.rsng    # a SID tune to a song; --song N for a subtune, --seconds S for a fixed length
+npm run vgm2rsng -- tune.vgz -o tune.rsng    # a VGM log (.vgm, .vgz) to a song; --seconds S for a fixed length
 ```
 
 The library's modules keep to a form `scripts/build.mjs` joins without a bundler:
@@ -56,7 +57,8 @@ top-level declarations, and top-level names unique across `src/`.
   name, the order list, the loop position and the instruments' names, as
   JSON. With it, opening a song is exact.
 - **Songs without `xTRK`** (made by the converters) open best effort: their
-  commands laid on the largest row grid nearly every note falls on, in
+  commands laid on the largest row grid nearly every note falls on (with
+  64 notes or more, any grid up to 64 ticks, such as a driver's 7 frames), in
   patterns of 64 rows, equal patterns shared. A command between rows moves
   to the nearest one. **Exact import** lays them on one tick a row instead,
   so they sound exactly as before, in long patterns.
@@ -91,7 +93,7 @@ top-level declarations, and top-level names unique across `src/`.
   A packed song is always flagged as rearranged: its notes sit on other
   channels than in the module, so its patterns are not the original's.
 - **Not as in the original:** when an import rearranges the music (a
-  module packed onto 16 channels, any SID tune) or cannot keep all of it (module
+  module packed onto 16 channels, any SID tune or VGM log) or cannot keep all of it (module
   notes where more than 16 sound at once, MIDI notes beyond 16 channels,
   drums the kit has no sound for), the tracker says so in a notice on opening, and the converters
   print a warning for each.
@@ -128,6 +130,20 @@ top-level declarations, and top-level names unique across `src/`.
   out from the sound, and the notice says so. Not carried over: ring
   modulation and hard sync between voices, and combined waveforms (played
   as one). `converters/sid2rsng.js` converts SID tunes with the same code.
+- **VGM logs** (`.vgm`, gzipped `.vgz`) of Mega Drive / Genesis music open
+  too. A VGM log is already what the game wrote to its sound chips, with
+  the times, so nothing is emulated: `src/vgm.js` reads the YM2612's and
+  SN76489's registers each tick (the log's rate, 60 a second unless it says
+  otherwise; the ticks end in the quiet part of the frame, between the
+  driver's bursts of writes) and turns them into a song the way a SID tune
+  is: channels 1-6 the FM channels, 7-9 the squares, 10 the noise, and the
+  DAC's samples, equal ones shared, on channel 11. The YM2612 has this
+  synth's shape (4 operators, the same 8 algorithms), so each sound becomes
+  an instrument field by field: ratio, detune, level, feedback, the
+  envelope from the chip's rates with key scaling, the LFO, the L/R output.
+  The log's loop point is the song's loop. Not carried over: SSG-EG
+  envelopes, channel 3's separate operator frequencies, and any other chip
+  in the log. `converters/vgm2rsng.js` converts VGM logs with the same code.
 - **Columns:** note (or release), instrument, volume, one effect:
   `0xy` arpeggio, `1xx` / `2xx` pitch slide, `3xx` slide to the note,
   `4xy` vibrato, `Axy` volume slide, `Fxx` tempo. 0, 1, 2, 4 and A last for
@@ -182,7 +198,9 @@ converts to the 128 programs and the kit, and a MIDI file made in the test
 opens with them. The 6510 does decimal mode, undocumented opcodes and page
 crossings as the chip does; SID tunes made in the test (a PSID, the same
 music as an RSID on a raster interrupt, and one playing samples through the
-volume register) give the same notes, their loop and one shared sample. The
+volume register) give the same notes, their loop and one shared sample. A VGM
+log made in the test, plain and gzipped, gives its FM notes on a grid, its
+square, its loop point and one shared DAC sample. The
 command-line converters give the same songs, and the
 page's joined copy of the library has the same names and writes the same
 bytes as the modules.
