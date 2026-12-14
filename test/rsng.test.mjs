@@ -32,6 +32,9 @@
 //   14. an NSF made here (a 6502 program playing the pulse, triangle, noise
 //      and DMC), the same as an NSFe, and a VGM log of the NES APU: their
 //      notes, loop, the shared DMC sample and the converter.
+//   15. the emulated SM83, a GBS file made here (all four channels, wave RAM,
+//      panning) and a VGM log of the same Game Boy writes: notes, loop,
+//      waves, duties, positions and the converter.
 
 import fs from 'fs';
 import path from 'path';
@@ -833,6 +836,114 @@ let modBytes = null, modBest = null;
     execFileSync(process.execPath, [path.join(WEB, 'converters', 'nsf2rsng.js'), path.join(tmp, 't.nsf'), '-o', path.join(tmp, 't.rsng')], { stdio: 'pipe' });
     const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 't.rsng'))).buffer);
     check(json(moduleNotes(cli, 3000)) === json(moduleNotes(nb, 3000)) && cli.name === 'Test tune' && cli.auth === 'Tester', 'nsf2rsng.js: the same song from the command line');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+// 15. the SM83, Game Boy GBS files and VGM logs of the Game Boy, made here
+{
+  // the processor: flags, DAA, the CB opcodes, the stack, cycles, interrupts
+  const run = (code, setup = () => {}, steps = 1000) => {
+    const mem = new Uint8Array(0x10000); mem.set(code, 0x100);
+    const cpu = new R.Sm83((a) => mem[a], (a, v) => { mem[a] = v; });
+    setup(cpu, mem);
+    let cyc = 0;
+    for (let n = 0; n < steps && mem[cpu.pc] !== 0x10 && !cpu.locked; n++) cyc += cpu.step();   // up to a STOP
+    return { cpu, mem, cyc };
+  };
+  const add = run([0x3E, 0x3A, 0xC6, 0xC6, 0xEA, 0x00, 0xC0, 0xF5, 0xC1, 0x79, 0xEA, 0x01, 0xC0]);   // 3A+C6, flags via PUSH AF
+  check(add.mem[0xC000] === 0x00 && add.mem[0xC001] === 0xB0, 'SM83: ADD sets Z, H and C; PUSH AF keeps the low flag bits 0');
+  const daa = run([0x3E, 0x19, 0xC6, 0x28, 0x27, 0x47, 0x3E, 0x42, 0xD6, 0x15, 0x27]);              // 19+28, 42-15 in BCD
+  check(daa.cpu.b === 0x47 && daa.cpu.a === 0x27, 'SM83: DAA after ADD and SUB');
+  const cb = run([0x3E, 0x8F, 0xCB, 0x37, 0x47, 0xCB, 0x7F, 0xCB, 0x27, 0xCB, 0x1F, 0xCB, 0xC9, 0xCB, 0x86], (c) => { c.l = 0x80; c.h = 0xC0; });
+  check(cb.cpu.b === 0xF8 && cb.cpu.a === 0xF8 && (cb.cpu.c & 2) === 2 && cb.mem[0xC080] === 0, 'SM83: SWAP, BIT, SLA, RR, SET and RES (HL)');
+  const sp = run([0x31, 0xF8, 0xFF, 0xE8, 0x08, 0xF8, 0xFE, 0x08]);                                // LD SP; ADD SP,+8; LD HL,SP-2
+  check(sp.cpu.sp === 0x0000 && sp.cpu.hl === 0xFFFE && sp.cpu.f === 0x00, 'SM83: ADD SP and LD HL,SP+e with their half and full carries');
+  const cyc = run([0x01, 0x34, 0x12, 0xCD, 0x09, 0x01, 0x18, 0x02, 0x00, 0xC9, 0x10]);              // LD BC; CALL; JR; RET
+  check(cyc.cyc === 12 + 24 + 16 + 12 && cyc.cpu.pc === 0x10A, 'SM83: CALL, RET and JR take their cycles');
+  const irq = run([0xFB, 0x00, 0x76, 0x00, 0x10], (c, m) => { c.ie = 4; c.iflag = 4; m.set([0x3E, 0x55, 0xD9], 0x50); });
+  check(irq.cpu.a === 0x55 && irq.cpu.ime && !irq.cpu.iflag, 'SM83: EI, then the timer interrupt at $50, RETI back');
+  check(run([0xDD]).cpu.locked === 0xDE, 'SM83: an opcode the chip does not have locks it up');
+
+  // a GBS file: every 4 frames, a note on each channel; channel 1 steps through four notes, so it loops every 16
+  const pf = (hz) => Math.round(2048 - 131072 / hz), freqs = [261.6256, 329.6276, 391.9954, 523.2511].map(pf);
+  const wave = [0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10];
+  const gbs = ({ tac = 0, tma = 0 } = {}) => {
+    const code = new Uint8Array(0xE0), h = new Uint8Array(0x70);
+    code.set([0x3E, 0x80, 0xE0, 0x26, 0x3E, 0x77, 0xE0, 0x24, 0x3E, 0xBD, 0xE0, 0x25,       // init: on, full volume, panning
+      0x21, 0xC0, 0x04, 0x0E, 0x30, 0x2A, 0xE2, 0x0C, 0x79, 0xFE, 0x40, 0x20, 0xF8,          // wave RAM from $04C0
+      0xAF, 0xEA, 0x00, 0xC0, 0xEA, 0x01, 0xC0, 0xC9], 0);
+    code.set([0x21, 0x00, 0xC0, 0x7E, 0x34, 0xE6, 0x03, 0xC0,                                // play: every 4th call
+      0xFA, 0x01, 0xC0, 0x5F, 0x3C, 0xE6, 0x03, 0xEA, 0x01, 0xC0, 0x16, 0x00, 0x21, 0xD0, 0x04, 0x19,
+      0xAF, 0xE0, 0x10, 0x3E, 0x80, 0xE0, 0x11, 0x3E, 0xF3, 0xE0, 0x12, 0x7E, 0xE0, 0x13,    // 1: 50%, fading
+      0x2C, 0x2C, 0x2C, 0x2C, 0x7E, 0xF6, 0x80, 0xE0, 0x14,
+      0x3E, 0x40, 0xE0, 0x16, 0x3E, 0xA0, 0xE0, 0x17, 0x3E, 0xD6, 0xE0, 0x18, 0x3E, 0x86, 0xE0, 0x19,   // 2: 25%, level
+      0x3E, 0x80, 0xE0, 0x1A, 0x3E, 0x20, 0xE0, 0x1C, 0x3E, 0x05, 0xE0, 0x1D, 0x3E, 0x87, 0xE0, 0x1E,   // 3: the wave
+      0x3E, 0xF1, 0xE0, 0x21, 0x3E, 0x3A, 0xE0, 0x22, 0x3E, 0x80, 0xE0, 0x23, 0xC9], 0x40);              // 4: periodic noise
+    code.set(wave, 0xC0);
+    freqs.forEach((f, k) => { code[0xD0 + k] = f & 0xFF; code[0xD4 + k] = f >> 8; });
+    h.set(Buffer.from('GBS'), 0); h.set([1, 2, 1, 0x00, 0x04, 0x00, 0x04, 0x40, 0x04, 0xFE, 0xFF, tma, tac], 3);
+    h.set(Buffer.from('Test tune'), 0x10); h.set(Buffer.from('Tester'), 0x30); h.set(Buffer.from('2026 here'), 0x50);
+    const f = new Uint8Array(0x70 + code.length); f.set(h); f.set(code, 0x70); return f.buffer;
+  };
+  const G = gbs(), gh = R.readGbsFile(G);
+  check(R.isGbs(new Uint8Array(G)) && gh.load === 0x400 && gh.init === 0x400 && gh.play === 0x440 && gh.songs === 2 && gh.name === 'Test tune',
+    'GBS: the header read');
+  const gb = R.readGbs(G, { maxSeconds: 30 }), gx = R.readGbs(G, { maxSeconds: 30, exact: true });
+  const colNotes = (s, ch, n) => s.patterns[s.order[0]].cells[ch].map((c, r) => (c && c.note !== null ? `${r}:${c.note}` : null)).filter(Boolean).slice(0, n);
+  check(gb.channels === 4 && gb.ticksPerRow === 4 && json(colNotes(gb, 0, 4)) === json(['0:60', '1:64', '2:67', '3:72']) && gb.loop === 0 &&
+    gb.order.length === 1 && gb.patterns[0].rows === 4, 'GBS: best effort: a note every 4 frames on a row each, the 16-frame loop found');
+  check(json(colNotes(gx, 0, 4)) === json(['0:60', '4:64', '8:67', '12:72']) && json(moduleNotes(gb, 3000)) === json(moduleNotes(gx, 3000)),
+    'GBS: exact import: one frame a row, the same notes at the same times as best effort');
+  const cellAt = (s, ch) => s.patterns[s.order[0]].cells[ch][0], insOf = (s, ch) => s.instruments[cellAt(s, ch).inst];
+  const i1 = insOf(gb, 0), i2 = insOf(gb, 1), i3 = insOf(gb, 2), i4 = insOf(gb, 3);
+  check(i1.bytes[20] === 3 && R.getField(i1.bytes, 24, 'u16') === 32768 && i1.bytes[23] === 255 && i1.bytes[34] === 0 && i1.bytes[33] > 0 &&
+    i2.bytes[20] === 3 && R.getField(i2.bytes, 24, 'u16') === 49152 && i2.bytes[23] === 170 && i2.bytes[34] === 255,
+  'GBS: the pulses: duty as width, the fading and the level envelope');
+  const w3 = gb.waves[R.getU32(i3.bytes, 36)], w4 = gb.waves[R.getU32(i4.bytes, 36)];
+  check(i3.bytes[20] === R.WAVE_TABLE && w3.steps.length === 32 && w3.steps[0] === -32767 && w3.steps[15] === 32767 && w3.steps[31] === -32767 &&
+    cellAt(gb, 2).note === 60, 'GBS: the wave channel a 32-step wavetable of wave RAM, at its pitch');
+  check(i4.bytes[20] === R.WAVE_TABLE && w4.steps.length === 127 && gb.waves.length === 2 && cellAt(gb, 3).note === Math.round(69 + 12 * Math.log2(16384 / 127 / 440)),
+    'GBS: periodic noise a wavetable of the 7-bit LFSR, at its pitch');
+  const raw = (ch) => cellAt(gb, ch).raw.map((x) => Array.from(x).join(','));
+  check(cellAt(gb, 1).raw.length && raw(1).includes('11,129,0') && raw(2).includes('11,127,0') && !raw(0).some((x) => x.startsWith('11,')),
+    'GBS: NR51: channel 2 on the left, 3 on the right, 1 in the middle');
+  check(/^The song is rebuilt from what the music wrote/.test(gb.lost[0]) && /Game Boy GBS file, song 1 of 2/.test(gb.notes[0]), 'GBS: always told it is rebuilt, and which song');
+  const gt = R.readGbs(gbs({ tac: 4, tma: 0 }), { seconds: 2 });
+  check(/ 16\.00 ticks a second \(the timer\)/.test(gt.notes[0]), 'GBS: a timer-driven file plays at TAC\'s rate over 256 - TMA');
+  for (const [sg, what] of [[gb, 'best effort'], [gx, 'exact']]) {
+    const out = R.writeSong(sg);
+    check(same(R.writeSong(R.readSong(out.buffer)), out), `GBS (${what}): written and read back stably`);
+  }
+  // the same writes as a VGM log of the Game Boy, a frame apart, looping
+  const cmd = [], w = (...b) => cmd.push(...b), dmg = (r, v) => w(0xB3, r - 0xFF10, v), wait = (n) => w(0x61, n & 0xFF, n >> 8);
+  dmg(0xFF26, 0x80); dmg(0xFF24, 0x77); dmg(0xFF25, 0xBD); wave.forEach((b, k) => dmg(0xFF30 + k, b));
+  const loopAt = 0x100 + cmd.length, frame = 44100 * 70224 / 4194304;
+  let at = 0;
+  for (let f = 0; f < 16; f++) {
+    if (f % 4 === 0) {
+      const n = freqs[f / 4];
+      dmg(0xFF10, 0); dmg(0xFF11, 0x80); dmg(0xFF12, 0xF3); dmg(0xFF13, n & 0xFF); dmg(0xFF14, 0x80 | n >> 8);
+      dmg(0xFF1A, 0x80); dmg(0xFF1C, 0x20); dmg(0xFF1D, 0x05); dmg(0xFF1E, 0x87);
+    }
+    const next = Math.round((f + 1) * frame);
+    wait(next - at); at = next;
+  }
+  w(0x66);
+  const h = new Uint8Array(0x100), hd = new DataView(h.buffer);
+  h.set(Buffer.from('Vgm '), 0); hd.setUint32(8, 0x161, true); hd.setUint32(0x18, at, true);
+  hd.setUint32(0x1C, loopAt - 0x1C, true); hd.setUint32(0x20, at, true); hd.setUint32(0x34, 0x100 - 0x34, true); hd.setUint32(0x80, 4194304, true);
+  const V = new Uint8Array(0x100 + cmd.length); V.set(h); V.set(cmd, 0x100); new DataView(V.buffer).setUint32(4, V.length - 4, true);
+  const vb = R.readVgm(V);
+  check(vb.channels === 4 && vb.ticksPerRow === 4 && json(colNotes(vb, 0, 4)) === json(['0:60', '1:64', '2:67', '3:72']) && vb.loop === 0 &&
+    cellAt(vb, 2).note === 60 && vb.waves.length === 1 && same(vb.waves[0].steps, w3.steps) && /Game Boy frame/.test(vb.notes[0]),
+  'VGM: a log of the Game Boy: the same notes, wave and loop as the GBS file, read once a frame');
+  // the converter gives the same song
+  const tmp = fs.mkdtempSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '.gbs-'));
+  try {
+    fs.writeFileSync(path.join(tmp, 't.gbs'), new Uint8Array(G));
+    const { execFileSync } = await import('child_process');
+    execFileSync(process.execPath, [path.join(WEB, 'converters', 'gbs2rsng.js'), path.join(tmp, 't.gbs'), '-o', path.join(tmp, 't.rsng')], { stdio: 'pipe' });
+    const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 't.rsng'))).buffer);
+    check(json(moduleNotes(cli, 3000)) === json(moduleNotes(gb, 3000)) && cli.name === 'Test tune' && cli.auth === 'Tester', 'gbs2rsng.js: the same song from the command line');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 console.log(`${checks - failed}/${checks} checks passed`);

@@ -2,7 +2,7 @@
 
 A pattern tracker for Minoarc songs (`.rsng`) that runs in the browser: write,
 open, play and save songs, and open MIDI files, tracker modules (MOD, S3M,
-XM, IT), C64 SID tunes, Mega Drive / Genesis VGM logs and NES tunes (NSF), converted on opening. Files are read in the browser and never
+XM, IT), C64 SID tunes, Mega Drive / Genesis VGM logs, NES tunes (NSF) and Game Boy music (GBS), converted on opening. Files are read in the browser and never
 uploaded.
 
 **Live:** https://minoarc.com/tracker/
@@ -21,8 +21,8 @@ A Node project with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and its audio thread (`player-worklet.js`) |
-| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`); `index.js` gathers them as one object |
-| `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js`, `vgm2rsng.js` and `nsf2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes, VGM logs and NES tunes to `.rsng` from the command line, on the same library |
+| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`), the emulated SM83 (`sm83.js`), Game Boy GBS files and sound (`gb.js`); `index.js` gathers them as one object |
+| `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js`, `vgm2rsng.js`, `nsf2rsng.js` and `gbs2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes, VGM logs, NES tunes and GBS files to `.rsng` from the command line, on the same library |
 | `engine/player.wasm` | the audio engine, prebuilt (see [Licences](#licences)) |
 | `banks/dmxopl3/` | the General MIDI instruments (DMXOPL3, MIT) |
 | `scripts/build.mjs` | builds `dist/index.html`: the page with the engine, the worklet, the library (its modules joined into one script) and the bank inlined |
@@ -39,6 +39,7 @@ npm run mod2rsng -- tune.it -o tune.rsng     # a module (MOD, S3M, XM, IT) to a 
 npm run sid2rsng -- tune.sid -o tune.rsng    # a SID tune to a song; --song N for a subtune, --seconds S for a fixed length
 npm run vgm2rsng -- tune.vgz -o tune.rsng    # a VGM log (.vgm, .vgz) to a song; --seconds S for a fixed length
 npm run nsf2rsng -- tune.nsf -o tune.rsng    # an NES tune (.nsf, .nsfe) to a song; --song N, --seconds S, --exact as for SID
+npm run gbs2rsng -- music.gbs -o music.rsng  # Game Boy music to a song; --song N, --seconds S, --exact as for SID tunes
 ```
 
 The library's modules keep to a form `scripts/build.mjs` joins without a bundler:
@@ -172,6 +173,24 @@ top-level declarations, and top-level names unique across `src/`.
   Not carried over: expansion chips (VRC6, VRC7, FDS, MMC5, N163, Sunsoft
   5B), the APU's non-linear mix, NSF2 IRQs. `converters/nsf2rsng.js`
   converts NES tunes with the same code.
+- **Game Boy music** (`.gbs`) opens too. A GBS file is a game's music code,
+  so it runs on an emulated Game Boy (`src/sm83.js`: the SM83 with every
+  opcode, the CB ones too, and its interrupts; `src/gb.js`: ROM banked by
+  writes to $2000-$3FFF, RAM, the timer and the sound chip), init once with
+  the song number, then play each vblank or timer period as the header
+  says. `src/gb.js` models the sound chip's frame sequencer (lengths,
+  envelopes, channel 1's sweep), reads the four channels each tick and turns
+  them into a song the way a SID tune is: channels 1-2 the pulses (duty as
+  width, the volume envelope as the instrument's), 3 the wave channel (each
+  distinct set of its 32 4-bit samples a shared wavetable, the volume shift
+  its level), 4 the noise (the 7-bit LFSR's periodic noise a wavetable of its
+  127 steps); sweeps, vibrato and slides are bends, NR51's left/right bits
+  the channel's position, NR50 its volume. A file with several songs asks
+  which to open. It ends where it repeats itself or falls silent, as a SID
+  tune does. VGM logs of the Game Boy (command 0xB3) become songs with the
+  same code. Not carried over: rising envelopes start from silence, volume
+  changes made by rewriting a playing channel's envelope, and white noise is
+  the synth's own. `converters/gbs2rsng.js` converts GBS files with the same code.
 - **Columns:** note (or release), instrument, volume, one effect:
   `0xy` arpeggio, `1xx` / `2xx` pitch slide, `3xx` slide to the note,
   `4xy` vibrato, `Axy` volume slide, `Fxx` tempo. 0, 1, 2, 4 and A last for
@@ -234,7 +253,10 @@ Y8950, and the YMF262 (a 4-op voice, 17 voices packed onto 16) give their
 notes, instruments and loop.
 An NSF made in the test
 (pulse, triangle, noise and DMC), the same as an NSFe and as a VGM log of
-the NES APU, gives its notes, loop and one shared DMC sample. The
+the NES APU, gives its notes, loop and one shared DMC sample. The SM83 does
+its flags, DAA, the CB opcodes, interrupts and cycle counts as the chip does;
+a GBS file made in the test, and a VGM log of the same Game Boy writes, give
+their notes, loop, wavetables, duties and positions. The
 command-line converters give the same songs, and the
 page's joined copy of the library has the same names and writes the same
 bytes as the modules.

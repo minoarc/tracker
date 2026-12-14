@@ -36,6 +36,7 @@ import { sidTiming } from './sid.js';
 import { gunzip, isGzip } from './inflate.js';
 import { FM_CHIP_NAMES, fmChannels, fmClocks, fmIsWrite, fmRecorder } from './fm.js';
 import { nesVgm, nesVgmClock } from './nes.js';
+import { GB_CLOCK, GB_FRAME, GbApu, gbSong } from './gb.js';
 
 export const VGM_RATE = 44100;
 export const VGM_DAC_RATE = 22050;
@@ -422,8 +423,62 @@ export function vgmSong(v, rec, options = {}) {
 // A VGM log as a song. options: seconds, exact.
 export function readVgm(buf, options = {}) {
   const v = readVgmFile(buf);
-  if (nesVgmClock(v) && !v.ymClock && !v.psgClock && !Object.values(v.fm).some(Boolean)) return nesVgm(v, vgmCmdLen, options);   // the NES APU: nes.js
-  if (!v.ymClock && !v.psgClock && !Object.values(v.fm).some(Boolean))
-    throw new Error(`this VGM log has none of the chips read here (YM2612, SN76489, ${FM_CHIP_NAMES.join(', ')})${v.others.length ? ` (it has the ${v.others.join(', ')})` : ''}`);
+  const noneElse = !v.ymClock && !v.psgClock && !Object.values(v.fm).some(Boolean);
+  if (nesVgmClock(v) && noneElse) return nesVgm(v, vgmCmdLen, options);   // the NES APU: nes.js
+  if (vgmDmgClock(v) && noneElse) return readVgmDmg(v, options);          // the Game Boy: gb.js
+  if (noneElse)
+    throw new Error(`this VGM log has none of the chips read here (YM2612, SN76489, ${FM_CHIP_NAMES.join(', ')}, NES APU, Game Boy DMG)${v.others.length ? ` (it has the ${v.others.join(', ')})` : ''}`);
   return vgmSong(v, runVgm(v, options), options);
+}
+
+// ---------------------------------------------------------------- the Game Boy (gb.js)
+
+// The Game Boy's sound chip in a log (command 0xB3 aa dd: $FF10 + aa = dd;
+// its clock at 0x80, from version 1.61): the writes replayed on gb.js's APU
+// and read once a frame, in the quiet part of it, and the song made by the
+// same code as a GBS file's.
+export const vgmDmgClock = (v) => (v.version >= 0x161 && v.headerEnd >= 0x84 ? vgmU32(v.data, 0x80) & 0x3FFFFFFF : 0);
+export function readVgmDmg(v, options = {}) {
+  const d = v.data, hz = GB_CLOCK / GB_FRAME, tickLen = VGM_RATE / hz, cyc = (x) => x * GB_CLOCK / VGM_RATE;
+  const total = options.seconds ? Math.round(options.seconds * VGM_RATE) : v.total;
+  const walk = (write, wait) => {
+    for (let o = v.headerEnd, n = 0; o < d.length; o += n) {
+      const c = d[o];
+      n = vgmCmdLen(d, o);
+      if (!n || c === 0x66 || write(o, c) === false) break;
+      wait(c === 0x61 ? d[o + 1] | d[o + 2] << 8 : c === 0x62 ? 735 : c === 0x63 ? 882 : c >= 0x70 && c <= 0x7F ? c - 0x6F : c >= 0x80 && c <= 0x8F ? c & 15 : 0);
+    }
+  };
+  const bins = new Float64Array(64);
+  let time = 0;
+  walk((o, c) => { if (c === 0xB3) bins[Math.floor((time % tickLen) / tickLen * 64) % 64]++; }, (n) => { time += n; });
+  let best = 0, least = Infinity;
+  for (let k = 0; k < 64; k++) {
+    let n = 0;
+    for (let j = -4; j <= 4; j++) n += bins[(k + j + 64) % 64];
+    if (n < least - 1e-9) { least = n; best = k; }
+  }
+  const off = (best + 0.5) / 64 * tickLen, apu = new GbApu(), snaps = [];
+  let loopTime = -1, second = 0;
+  apu.write(0x16, 0x80, 0); apu.write(0x14, 0x77, 0); apu.write(0x15, 0xFF, 0);
+  time = 0;
+  walk((o, c) => {
+    if (o === v.loopOffset) loopTime = time;
+    if (time >= total) return false;
+    if (c === 0xB3) { if (d[o + 1] & 0x80) second++; else if (d[o + 1] < 0x30) apu.write(d[o + 1], d[o + 2], cyc(time)); }
+  }, (n) => {
+    time += n;
+    for (let at = off + snaps.length * tickLen; at <= time && at <= total; at = off + snaps.length * tickLen) { apu.advance(cyc(at)); snaps.push(apu.snap()); }
+  });
+  const loopTick = !options.seconds && v.loopOffset && loopTime >= 0 && loopTime < time ? (loopTime < off ? 0 : Math.floor((loopTime - off) / tickLen) + 1) : -1;
+  const t = v.tags, sec = (n) => `${(n / hz).toFixed(1)} s`;
+  const out = gbSong({ name: t.title || t.game || '', auth: t.author || '', date: t.date || '',
+    desc: [t.game && t.title ? t.game : '', t.system, t.ripper ? 'VGM by ' + t.ripper : ''].filter(Boolean).join(', ') },
+  { hz, snaps, loopTick: Math.min(loopTick, snaps.length - 1), last: snaps.length, zombie: apu.zombie, waveWrites: apu.waveWrites }, options);
+  out.notes.unshift(`A VGM log (${t.system || 'Game Boy'}${t.game ? ', ' + t.game : ''}), read once a Game Boy frame, ${hz.toFixed(2)} ticks a second.`,
+    loopTick >= 0 ? `It loops from ${sec(loopTick)}, ${sec(snaps.length - loopTick)} long.` : `It plays ${sec(snaps.length)} without a loop.`);
+  const others = v.others.filter((x) => x !== 'Game Boy DMG');
+  if (second) out.lost.push(`The second Game Boy's writes are left out (${second}).`);
+  if (others.length) out.lost.push(`Not carried over: the ${others.join(', ')} in this log.`);
+  return out;
 }
