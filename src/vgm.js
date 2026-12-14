@@ -26,7 +26,8 @@
 // Not carried over: SSG-EG envelopes, channel 3's separate operator
 // frequencies, LFO tremolo per operator (it moves the whole voice).
 // The other FM chips (YM2151, YM2413, YM3812, YM3526, Y8950, YMF262) are
-// read by fm.js; every chip in a log shares the 16 channels.
+// read by fm.js, the AY-3-8910 / YM2149 (command 0xA0: MSX, Spectrum, CPC) by
+// ay.js; every chip in a log shares the 16 channels.
 
 import { CH, INSTRUMENT_SIZE, msEnv, setField } from './format.js';
 import { WAVE_SAMPLE, setU32 } from './waves.js';
@@ -37,6 +38,7 @@ import { gunzip, isGzip } from './inflate.js';
 import { FM_CHIP_NAMES, fmChannels, fmClocks, fmIsWrite, fmRecorder } from './fm.js';
 import { nesVgm, nesVgmClock } from './nes.js';
 import { GB_CLOCK, GB_FRAME, GbApu, gbSong } from './gb.js';
+import { ayLost, ayParts, ayRecorder } from './ay.js';
 
 export const VGM_RATE = 44100;
 export const VGM_DAC_RATE = 22050;
@@ -111,16 +113,16 @@ function vgmCmdLen(d, o) {
 // The chips' registers tick by tick, the key-ons in each tick, the DAC's
 // output, the loop point. options: seconds (a fixed length).
 export function runVgm(v, options = {}) {
-  const d = v.data, hz = v.rate > 0 && v.rate < 1000 ? v.rate : 60, tickLen = VGM_RATE / hz;
+  const d = v.data, hz = v.rate > 0 && v.rate < 1000 ? v.rate : vgmAyClock(v) ? vgmAyHz(v) : 60, tickLen = VGM_RATE / hz;
   const total = options.seconds ? Math.round(options.seconds * VGM_RATE) : v.total;
   const ym = new Uint8Array(512), keys = new Uint8Array(6), rises = new Uint8Array(6);
   const psg = { tone: [0, 0, 0], att: [15, 15, 15, 15], noise: 0, latch: 0, vol: 0, noiseWrites: 0 };
   const regs = [], gates = [], dacAt = [], dacVal = [], other = {};
   let bank = null, bankPtr = 0, dacOn = false, dacOnAt = [];
   let o = v.headerEnd, time = 0, tick = 0, loopTime = -1, ssg = 0, ymWrites = 0;
-  const fm = fmRecorder(v);
+  const fm = fmRecorder(v), ay = ayRecorder();
   const snap = () => {
-    fm.snap();
+    fm.snap(); ay.snap();
     regs.push({ ym: Uint8Array.from(ym), keys: keys.reduce((m, k, i) => m | (k ? 1 << i : 0), 0), tone: psg.tone.slice(), att: psg.att.slice(), noise: psg.noise, dac: dacOn || dacOnAt.length > 0 });
     gates.push({ rises: Uint8Array.from(rises), noiseWrites: psg.noiseWrites });
     rises.fill(0); psg.noiseWrites = 0; dacOnAt = [];
@@ -166,6 +168,7 @@ export function runVgm(v, options = {}) {
     else if (c === 0x62) wait(735);
     else if (c === 0x63) wait(882);
     else if (c >= 0x70 && c <= 0x7F) wait(c - 0x6F);
+    else if (c === 0xA0) ay.write(d[o + 1], d[o + 2]);
     else if (fm.write(c, d[o + 1], d[o + 2])) { /* fm.js */ }
     else if (c !== 0x66) { const k = c.toString(16).toUpperCase().padStart(2, '0'); other[k] = (other[k] || 0) + 1; }
     o += len;
@@ -174,7 +177,7 @@ export function runVgm(v, options = {}) {
   while (off + (regs.length - 1) * tickLen < Math.min(total, time)) snap();
   const tickOf = (x) => (x < off ? 0 : Math.floor((x - off) / tickLen) + 1);
   const loop = !options.seconds && v.loopOffset && loopTime >= 0 && loopTime < time ? tickOf(loopTime) : -1;
-  return { hz, tickLen, off, tickOf, regs, gates, dacAt, dacVal, loop, end: regs.length, ssg, other, fm, ymWrites, seconds: time / VGM_RATE };
+  return { hz, tickLen, off, tickOf, regs, gates, dacAt, dacVal, loop, end: regs.length, ssg, other, fm, ay, ymWrites, seconds: time / VGM_RATE };
 }
 
 // Where in the frame to end each tick: a driver writes its registers in a
@@ -186,7 +189,7 @@ export function vgmPhase(v, tickLen) {
   while (o < d.length) {
     const c = d[o], len = vgmCmdLen(d, o);
     if (!len || c === 0x66) break;
-    if ((c === 0x52 && d[o + 1] !== 0x2A) || c === 0x53 || c === 0x50 || fmIsWrite(c)) bins[Math.floor((time % tickLen) / tickLen * 64) % 64]++;
+    if ((c === 0x52 && d[o + 1] !== 0x2A) || c === 0x53 || c === 0x50 || c === 0xA0 || fmIsWrite(c)) bins[Math.floor((time % tickLen) / tickLen * 64) % 64]++;
     else if (c === 0x61) time += d[o + 1] | d[o + 2] << 8;
     else if (c === 0x62) time += 735;
     else if (c === 0x63) time += 882;
@@ -377,6 +380,10 @@ export function vgmSong(v, rec, options = {}) {
       return { strike: s.on && (!held || jump || kindChanged), on: s.on };
     });
   }
+  const ay = rec.ay.writes ? ayParts({ clock: vgmAyClock(v), regs: rec.ay.regs, env: rec.ay.env, keys: null, end: last }) : null;
+  const ayName = VGM_AY_TYPES[v.data[0x78]] || 'AY-3-8910';
+  if (ay) parts.push(`${flat.length + 1}-${flat.length + 3} the ${ayName}'s squares A, B and C, ${flat.length + 4} its noise`);
+  for (const p of ay ? ay.parts : []) channel(p.sound, p.keyed);
   const digi = vgmDac(rec);
   const fm = fmChannels(rec, channel, 16 - flat.length - (digi.hits.length ? 1 : 0), flat.length + 1);
   if (digi.hits.length) {
@@ -404,7 +411,7 @@ export function vgmSong(v, rec, options = {}) {
   song.channels = Math.max(1, flat.length);
   const out = bestEffort(song, flat, !!options.exact);
   const sec = (n) => `${(n / hz).toFixed(1)} s`;
-  const chips = [hasYm && 'YM2612', hasPsg && 'SN76489', ...fm.names].filter(Boolean).join(', ');
+  const chips = [hasYm && 'YM2612', hasPsg && 'SN76489', ay && ayName, ...fm.names].filter(Boolean).join(', ');
   out.notes.unshift(`A VGM log (${t.system || (hasYm ? 'Sega Mega Drive / Genesis' : chips)}${t.game ? ', ' + t.game : ''}), read at ${hz} ticks a second.`,
     loop >= 0 ? `It loops from ${sec(loop)}, ${sec(last - loop)} long.` : `It plays ${sec(last)} without a loop.`);
   if (parts.length) out.notes.push(`Channels ${parts.join(', ')}.`);
@@ -414,7 +421,10 @@ export function vgmSong(v, rec, options = {}) {
   if (rec.ssg) out.lost.push(`SSG-EG envelopes are not carried over (${rec.ssg} settings): those sounds keep a plain envelope.`);
   if (count.special) out.lost.push(`Channel 3's separate operator frequencies are not carried over (${count.special} notes).`);
   out.lost.push(...fm.lost);
-  if (v.others.length) out.lost.push(`Not carried over: the ${v.others.join(', ')} in this log.`);
+  if (ay) out.lost.push(...ayLost(ay.stats));
+  if (rec.ay.second) out.lost.push(`The second AY chip's writes are left out (${rec.ay.second}).`);
+  const others = v.others.filter((x) => !(ay && x === 'AY8910'));
+  if (others.length) out.lost.push(`Not carried over: the ${others.join(', ')} in this log.`);
   const unknown = Object.keys(rec.other);
   if (unknown.length) out.lost.push(`Writes to other chips are left out (commands ${unknown.join(', ')}).`);
   return out;
@@ -423,11 +433,11 @@ export function vgmSong(v, rec, options = {}) {
 // A VGM log as a song. options: seconds, exact.
 export function readVgm(buf, options = {}) {
   const v = readVgmFile(buf);
-  const noneElse = !v.ymClock && !v.psgClock && !Object.values(v.fm).some(Boolean);
+  const noneElse = !v.ymClock && !v.psgClock && !Object.values(v.fm).some(Boolean) && !vgmAyClock(v);
   if (nesVgmClock(v) && noneElse) return nesVgm(v, vgmCmdLen, options);   // the NES APU: nes.js
   if (vgmDmgClock(v) && noneElse) return readVgmDmg(v, options);          // the Game Boy: gb.js
   if (noneElse)
-    throw new Error(`this VGM log has none of the chips read here (YM2612, SN76489, ${FM_CHIP_NAMES.join(', ')}, NES APU, Game Boy DMG)${v.others.length ? ` (it has the ${v.others.join(', ')})` : ''}`);
+    throw new Error(`this VGM log has none of the chips read here (YM2612, SN76489, ${FM_CHIP_NAMES.join(', ')}, AY-3-8910 / YM2149, NES APU, Game Boy DMG)${v.others.length ? ` (it has the ${v.others.join(', ')})` : ''}`);
   return vgmSong(v, runVgm(v, options), options);
 }
 
@@ -481,4 +491,43 @@ export function readVgmDmg(v, options = {}) {
   if (second) out.lost.push(`The second Game Boy's writes are left out (${second}).`);
   if (others.length) out.lost.push(`Not carried over: the ${others.join(', ')} in this log.`);
   return out;
+}
+
+// ---------------------------------------------------------------- the AY-3-8910 / YM2149 (ay.js)
+
+// The AY's clock (header 0x74; halved for a YM2149 whose clock divider pin is low, flags 0x79 bit 4).
+export function vgmAyClock(v) {
+  const d = v.data;
+  if (v.version < 0x151 || v.headerEnd < 0x7A) return 0;
+  const clock = vgmU32(d, 0x74) & 0x3FFFFFFF;
+  return d[0x78] >= 0x10 && d[0x79] & 0x10 ? clock / 2 : clock;
+}
+export const VGM_AY_TYPES = { 0: 'AY-3-8910', 1: 'AY-3-8912', 2: 'AY-3-8913', 3: 'AY8930', 0x10: 'YM2149', 0x11: 'YM3439', 0x12: 'YMZ284', 0x13: 'YMZ294' };
+
+// A log with the AY and no rate of its own: 50 or 60 ticks a second,
+// whichever the AY's writes keep to (the Spectrum and the CPC run at 50, the MSX at 60).
+export function vgmAyHz(v) {
+  const d = v.data, at = [];
+  for (let o = v.headerEnd, time = 0; o < d.length;) {
+    const c = d[o], len = vgmCmdLen(d, o);
+    if (!len || c === 0x66) break;
+    if (c === 0xA0) at.push(time);
+    else if (c === 0x61) time += d[o + 1] | d[o + 2] << 8;
+    else if (c === 0x62) time += 735;
+    else if (c === 0x63) time += 882;
+    else if (c >= 0x70 && c <= 0x7F) time += c - 0x6F;
+    else if (c >= 0x80 && c <= 0x8F) time += c & 15;
+    o += len;
+  }
+  let best = 60, most = -1;
+  for (const hz of [50, 60]) {
+    const tickLen = VGM_RATE / hz, bins = new Float64Array(64);
+    for (const t of at) bins[Math.floor((t % tickLen) / tickLen * 64) % 64]++;
+    for (let k = 0; k < 64; k++) {
+      let n = 0;
+      for (let j = -4; j <= 4; j++) n += bins[(k + j + 64) % 64];
+      if (n > most + 1e-9) { most = n; best = hz; }
+    }
+  }
+  return best;
 }

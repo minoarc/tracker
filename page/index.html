@@ -141,7 +141,7 @@
 <g fill="url(#minoarc-logo)"><rect x="0" y="0" width="2" height="1"/><rect x="5" y="0" width="2" height="1"/><rect x="0" y="1" width="3" height="1"/><rect x="4" y="1" width="3" height="1"/><rect x="0" y="2" width="7" height="1"/><rect x="0" y="3" width="2" height="1"/><rect x="3" y="3" width="1" height="1"/><rect x="5" y="3" width="2" height="1"/><rect x="0" y="4" width="2" height="1"/><rect x="5" y="4" width="2" height="1"/><rect x="0" y="5" width="2" height="1"/><rect x="5" y="5" width="2" height="1"/><rect x="0" y="6" width="2" height="1"/><rect x="5" y="6" width="2" height="1"/><rect x="9" y="0" width="6" height="1"/><rect x="11" y="1" width="2" height="1"/><rect x="11" y="2" width="2" height="1"/><rect x="11" y="3" width="2" height="1"/><rect x="11" y="4" width="2" height="1"/><rect x="11" y="5" width="2" height="1"/><rect x="9" y="6" width="6" height="1"/><rect x="16" y="0" width="2" height="1"/><rect x="21" y="0" width="2" height="1"/><rect x="16" y="1" width="3" height="1"/><rect x="21" y="1" width="2" height="1"/><rect x="16" y="2" width="4" height="1"/><rect x="21" y="2" width="2" height="1"/><rect x="16" y="3" width="2" height="1"/><rect x="19" y="3" width="4" height="1"/><rect x="16" y="4" width="2" height="1"/><rect x="20" y="4" width="3" height="1"/><rect x="16" y="5" width="2" height="1"/><rect x="21" y="5" width="2" height="1"/><rect x="16" y="6" width="2" height="1"/><rect x="21" y="6" width="2" height="1"/><rect x="26" y="0" width="4" height="1"/><rect x="25" y="1" width="2" height="1"/><rect x="29" y="1" width="2" height="1"/><rect x="25" y="2" width="2" height="1"/><rect x="29" y="2" width="2" height="1"/><rect x="25" y="3" width="2" height="1"/><rect x="29" y="3" width="2" height="1"/><rect x="25" y="4" width="2" height="1"/><rect x="29" y="4" width="2" height="1"/><rect x="25" y="5" width="2" height="1"/><rect x="29" y="5" width="2" height="1"/><rect x="26" y="6" width="4" height="1"/><rect x="35" y="0" width="2" height="1"/><rect x="34" y="1" width="4" height="1"/><rect x="33" y="2" width="2" height="1"/><rect x="37" y="2" width="2" height="1"/><rect x="33" y="3" width="2" height="1"/><rect x="37" y="3" width="2" height="1"/><rect x="33" y="4" width="6" height="1"/><rect x="33" y="5" width="2" height="1"/><rect x="37" y="5" width="2" height="1"/><rect x="33" y="6" width="2" height="1"/><rect x="37" y="6" width="2" height="1"/><rect x="41" y="0" width="5" height="1"/><rect x="41" y="1" width="2" height="1"/><rect x="45" y="1" width="2" height="1"/><rect x="41" y="2" width="2" height="1"/><rect x="45" y="2" width="2" height="1"/><rect x="41" y="3" width="5" height="1"/><rect x="41" y="4" width="2" height="1"/><rect x="44" y="4" width="2" height="1"/><rect x="41" y="5" width="2" height="1"/><rect x="45" y="5" width="2" height="1"/><rect x="41" y="6" width="2" height="1"/><rect x="45" y="6" width="2" height="1"/><rect x="50" y="0" width="4" height="1"/><rect x="49" y="1" width="2" height="1"/><rect x="53" y="1" width="2" height="1"/><rect x="49" y="2" width="2" height="1"/><rect x="49" y="3" width="2" height="1"/><rect x="49" y="4" width="2" height="1"/><rect x="49" y="5" width="2" height="1"/><rect x="53" y="5" width="2" height="1"/><rect x="50" y="6" width="4" height="1"/></g></svg><span>Tracker</span></h1>
   <button id="new">New</button>
   <button id="open">Open…</button>
-  <input type="file" id="file" accept=".rsng,.mod,.s3m,.xm,.it,.mid,.midi,.sid,.vgm,.vgz,.nsf,.nsfe,.gbs" class="sr">
+  <input type="file" id="file" accept=".rsng,.mod,.s3m,.xm,.it,.mid,.midi,.sid,.vgm,.vgz,.nsf,.nsfe,.gbs,.ym,.pt3" class="sr">
   <button id="save">Save</button>
   <button id="saveas">Save as…</button>
   <label class="inline" title="Lay songs without tracker data on one tick a row, so they sound exactly as before (long patterns); a module plays as ProTracker plays it"><input type="checkbox" id="exact"> exact import</label>
@@ -1014,7 +1014,12 @@ const HELP_TABS = {
       on an emulated Game Boy, and what it writes to the sound chip becomes the song: the two pulses (duty as width, the
       volume envelope as the instrument's), the wave channel (its 32 samples a wavetable) and the noise (periodic noise a
       wavetable of its 127 steps), each a channel, with sweeps and slides as bends and the left/right switches as
-      positions. A file with several songs asks which one to open. It runs until it repeats itself or falls silent.</p>`,
+      positions. A file with several songs asks which one to open. It runs until it repeats itself or falls silent.</p>
+    <p>And music for the AY-3-8910 / YM2149 chip (ZX Spectrum 128, Amstrad CPC, MSX, Atari ST): YM files (<code>.ym</code>,
+      YM2! to YM6!, packed in an LHA archive or not), Pro Tracker 3 modules (<code>.pt3</code>, played here by a PT3 player)
+      and VGM logs of the chip. Its three squares are channels 1-3 and its noise channel 4; a buzzing hardware envelope
+      becomes a saw or triangle at the envelope's pitch, a slow one a tremolo, a single fall or rise the instrument's decay
+      or attack; YM digidrums play on a channel of their own. As with SID tunes, the patterns are worked out from the sound.</p>`,
 };
 let helpTab = 'Instruments';
 function renderHelp() {
@@ -1051,7 +1056,7 @@ function setSong(s, name, handle) {
 async function openBuffer(buf, name, handle) {
   try {
     const opts = { exact: $('exact').checked }, bytes = new Uint8Array(buf), rsng = /\.rsng$/i.test(name);
-    const kind = rsng ? null : R.isMidi(bytes) ? 'midi' : R.isSid(bytes) ? 'sid' : R.isGbs(bytes) ? 'gbs' : R.isVgm(bytes) ? 'vgm' : R.isNsf(bytes) || R.isNsfe(bytes) ? 'nsf' : R.isXm(bytes) || R.isS3m(bytes) || R.isIt(bytes) ? 'tracked'
+    const kind = rsng ? null : R.isMidi(bytes) ? 'midi' : R.isSid(bytes) ? 'sid' : R.isGbs(bytes) ? 'gbs' : R.isVgm(bytes) ? 'vgm' : R.isPt3(bytes) ? 'pt3' : R.isYm(bytes) ? 'ym' : R.isNsf(bytes) || R.isNsfe(bytes) ? 'nsf' : R.isXm(bytes) || R.isS3m(bytes) || R.isIt(bytes) ? 'tracked'
       : R.isMod(bytes) ? 'mod' : null, mod = !!kind;
     if (kind === 'nsf' || kind === 'gbs') {   // a file of several songs: one is picked
       const t = kind === 'nsf' ? R.readNsfFile(buf) : R.readGbsFile(buf);
@@ -1062,7 +1067,7 @@ async function openBuffer(buf, name, handle) {
       }
     }
     const s = kind === 'midi' ? R.readMidi(buf, Object.assign({ bank: bank() }, opts)) : kind === 'mod' ? R.readMod(buf, opts)
-      : kind === 'sid' ? R.readSid(buf, opts) : kind === 'vgm' ? R.readVgm(buf, opts) : kind === 'nsf' ? R.readNsf(buf, opts) : kind === 'gbs' ? R.readGbs(buf, opts) : kind === 'tracked' ? R.readTracked(buf, opts) : R.readSong(buf, opts);
+      : kind === 'sid' ? R.readSid(buf, opts) : kind === 'vgm' ? R.readVgm(buf, opts) : kind === 'nsf' ? R.readNsf(buf, opts) : kind === 'gbs' ? R.readGbs(buf, opts) : kind === 'pt3' ? R.readPt3(buf, opts) : kind === 'ym' ? R.readYm(buf, opts) : kind === 'tracked' ? R.readTracked(buf, opts) : R.readSong(buf, opts);
     const stem = name.replace(/\.[^.]+$/, '');
     if (mod && !s.name) s.name = stem;
     setSong(s, mod ? stem + '.rsng' : name, mod ? null : handle);
@@ -1097,7 +1102,7 @@ async function openFile() {
   if (dirty && !confirm('Discard the unsaved changes?')) return;
   if (window.showOpenFilePicker) {
     try {
-      const [h] = await showOpenFilePicker({ types: [{ description: 'Minoarc song, module (MOD, S3M, XM, IT), MIDI file, SID tune, VGM log, NES tune (NSF) or Game Boy music (GBS)', accept: { 'application/octet-stream': ['.rsng', '.mod', '.s3m', '.xm', '.it', '.mid', '.midi', '.sid', '.vgm', '.vgz', '.nsf', '.nsfe', '.gbs'] } }] });
+      const [h] = await showOpenFilePicker({ types: [{ description: 'Minoarc song, module (MOD, S3M, XM, IT), MIDI file, SID tune, VGM log, NES tune (NSF), Game Boy music (GBS), YM file or PT3 module', accept: { 'application/octet-stream': ['.rsng', '.mod', '.s3m', '.xm', '.it', '.mid', '.midi', '.sid', '.vgm', '.vgz', '.nsf', '.nsfe', '.gbs', '.ym', '.pt3'] } }] });
       const f = await h.getFile();
       return openBuffer(await f.arrayBuffer(), f.name, h);
     } catch (e) { if (e.name === 'AbortError') return; }

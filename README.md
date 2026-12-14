@@ -2,7 +2,7 @@
 
 A pattern tracker for Minoarc songs (`.rsng`) that runs in the browser: write,
 open, play and save songs, and open MIDI files, tracker modules (MOD, S3M,
-XM, IT), C64 SID tunes, Mega Drive / Genesis VGM logs, NES tunes (NSF) and Game Boy music (GBS), converted on opening. Files are read in the browser and never
+XM, IT), C64 SID tunes, Mega Drive / Genesis VGM logs, NES tunes (NSF), Game Boy music (GBS) and AY-3-8910 / YM2149 music (YM files, Pro Tracker 3 modules), converted on opening. Files are read in the browser and never
 uploaded.
 
 **Live:** https://minoarc.com/tracker/
@@ -21,8 +21,8 @@ A Node project with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and its audio thread (`player-worklet.js`) |
-| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`), the emulated SM83 (`sm83.js`), Game Boy GBS files and sound (`gb.js`); `index.js` gathers them as one object |
-| `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js`, `vgm2rsng.js`, `nsf2rsng.js` and `gbs2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes, VGM logs, NES tunes and GBS files to `.rsng` from the command line, on the same library |
+| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`), the emulated SM83 (`sm83.js`), Game Boy GBS files and sound (`gb.js`), LHA archives (`lha.js`), the AY-3-8910 / YM2149 with YM files and PT3 modules (`ay.js`); `index.js` gathers them as one object |
+| `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js`, `vgm2rsng.js`, `nsf2rsng.js`, `gbs2rsng.js` and `ym2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes, VGM logs, NES tunes, GBS files, YM files and PT3 modules to `.rsng` from the command line, on the same library |
 | `engine/player.wasm` | the audio engine, prebuilt (see [Licences](#licences)) |
 | `banks/dmxopl3/` | the General MIDI instruments (DMXOPL3, MIT) |
 | `scripts/build.mjs` | builds `dist/index.html`: the page with the engine, the worklet, the library (its modules joined into one script) and the bank inlined |
@@ -40,6 +40,7 @@ npm run sid2rsng -- tune.sid -o tune.rsng    # a SID tune to a song; --song N fo
 npm run vgm2rsng -- tune.vgz -o tune.rsng    # a VGM log (.vgm, .vgz) to a song; --seconds S for a fixed length
 npm run nsf2rsng -- tune.nsf -o tune.rsng    # an NES tune (.nsf, .nsfe) to a song; --song N, --seconds S, --exact as for SID
 npm run gbs2rsng -- music.gbs -o music.rsng  # Game Boy music to a song; --song N, --seconds S, --exact as for SID tunes
+npm run ym2rsng -- tune.ym -o tune.rsng      # a YM file or a PT3 module (.pt3) to a song; --seconds S for a fixed length
 ```
 
 The library's modules keep to a form `scripts/build.mjs` joins without a bundler:
@@ -191,6 +192,25 @@ top-level declarations, and top-level names unique across `src/`.
   same code. Not carried over: rising envelopes start from silence, volume
   changes made by rewriting a playing channel's envelope, and white noise is
   the synth's own. `converters/gbs2rsng.js` converts GBS files with the same code.
+- **AY-3-8910 / YM2149 music** (ZX Spectrum 128, Amstrad CPC, MSX, Atari
+  ST) opens too: YM files (`.ym`: YM2!, YM3!, YM3b, YM5!, YM6!, the chip's
+  registers frame by frame, usually in an LHA archive, unpacked by
+  `src/lha.js`), Pro Tracker 3 modules (`.pt3`, played by a PT3 player
+  after Sergey Bulba's, note and volume tables of each version) and VGM
+  logs of the chip, alone or beside other chips (an MSX's YM2413).
+  `src/ay.js` reads the registers each frame the way a SID tune is read:
+  channels 1-3 the squares (left, middle, right),
+  4 the noise, as loud as the loudest channel mixing it in; a note where a
+  channel starts to sound, its volume jumps up again, the envelope restarts
+  or (PT3) its pattern has a note; the volume each frame the channel's
+  volume. The hardware envelope: a single fall or rise is the instrument's
+  decay or attack, a repeating one under 30 Hz a tremolo, a faster one the
+  sound itself (the "buzzer": a saw or triangle at its pitch). YM5!/YM6!
+  digidrums play on channel 5. Not carried over: a square mixed with a
+  buzzer (the buzzer plays alone), the envelope that falls then holds at
+  full (full throughout), the YM SID-voice, sinus-SID and sync-buzzer
+  effects, Mad Max's (YM2!) own digidrums, a Turbo Sound module's second
+  chip. `converters/ym2rsng.js` converts YM files and PT3 modules.
 - **Columns:** note (or release), instrument, volume, one effect:
   `0xy` arpeggio, `1xx` / `2xx` pitch slide, `3xx` slide to the note,
   `4xy` vibrato, `Axy` volume slide, `Fxx` tempo. 0, 1, 2, 4 and A last for
@@ -256,7 +276,10 @@ An NSF made in the test
 the NES APU, gives its notes, loop and one shared DMC sample. The SM83 does
 its flags, DAA, the CB opcodes, interrupts and cycle counts as the chip does;
 a GBS file made in the test, and a VGM log of the same Game Boy writes, give
-their notes, loop, wavetables, duties and positions. The
+their notes, loop, wavetables, duties and positions. A VGM log of the AY
+chip, YM files (plain, stored and lh5-packed in an LHA archive, with a
+digidrum) and a PT3 module, all made in the test, give their notes, loop,
+buzzer, envelope and noise. The
 command-line converters give the same songs, and the
 page's joined copy of the library has the same names and writes the same
 bytes as the modules.

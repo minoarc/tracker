@@ -35,6 +35,10 @@
 //   15. the emulated SM83, a GBS file made here (all four channels, wave RAM,
 //      panning) and a VGM log of the same Game Boy writes: notes, loop,
 //      waves, duties, positions and the converter.
+//   16. the AY-3-8910 / YM2149, made here: a VGM log of the chip, YM files
+//      (YM3!, YM5! with a digidrum, plain, lh5-packed and stored in LHA
+//      archives) and a Pro Tracker 3 module: their notes, buzzer, noise,
+//      loop, samples and the converter.
 
 import fs from 'fs';
 import path from 'path';
@@ -944,6 +948,167 @@ let modBytes = null, modBest = null;
     execFileSync(process.execPath, [path.join(WEB, 'converters', 'gbs2rsng.js'), path.join(tmp, 't.gbs'), '-o', path.join(tmp, 't.rsng')], { stdio: 'pipe' });
     const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 't.rsng'))).buffer);
     check(json(moduleNotes(cli, 3000)) === json(moduleNotes(gb, 3000)) && cli.name === 'Test tune' && cli.auth === 'Tester', 'gbs2rsng.js: the same song from the command line');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+// 16. the AY-3-8910 / YM2149, made here: a VGM log, YM files (plain and in LHA archives), a PT3 module
+{
+  const rowsOf = (s, ch) => { const r = []; let base = 0; for (const k of s.order) { s.patterns[k].cells[ch].forEach((c, i) => { if (c && c.note !== null) r.push(`${base + i}:${c.note}`); }); base += s.patterns[k].rows; } return r; };
+  const loopRow = (s) => s.order.slice(0, s.loop).reduce((n, k) => n + s.patterns[k].rows, 0);
+  const instOf = (s, ch) => { for (const k of s.order) for (const c of s.patterns[k].cells[ch]) if (c && c.inst !== null && c.inst !== undefined) return s.instruments[c.inst].name; return null; };
+  const midi = (hz) => Math.round(69 + 12 * Math.log2(hz / 440));
+  const stable = (sg, what) => { const out = R.writeSong(sg); check(same(R.writeSong(R.readSong(out.buffer)), out), `${what}: written and read back stably`); };
+  // the music: square A plays C4 E4 G4 C5 every 8 frames, falling a step a frame; B a buzzer at 110 Hz (envelope 8, no tone or noise)
+  const ayFrames = (clock, n, extra = () => {}) => Array.from({ length: n }, (_, f) => {
+    const r = new Array(16).fill(0), p = Math.round(clock / (16 * 440 * 2 ** (([60, 64, 67, 72][(f >> 3) & 3] - 69) / 12)));
+    r[0] = p & 0xFF; r[1] = p >> 8; r[7] = 0x3E; r[8] = 15 - (f & 7); r[9] = 16;
+    const ep = Math.round(clock / (256 * 110)); r[11] = ep & 0xFF; r[12] = ep >> 8; r[13] = f === 0 ? 8 : 0xFF;
+    extra(r, f);
+    return r;
+  });
+  // a VGM log of the chip alone (MSX clock, no rate: 60 a second found from the writes), square C's noise struck at 0 and 16
+  {
+    const clock = 1789773, cmd = [], prev = new Array(14).fill(-1);
+    const frames = ayFrames(clock, 32, (r, f) => { r[7] = 0x1E; r[6] = 5; r[10] = f & 15 ? Math.max(0, 15 - 2 * (f & 15)) : 15; });
+    let loopAt = 0;
+    frames.forEach((r, f) => {
+      if (f === 0) loopAt = 0x80 + cmd.length;
+      for (let k = 0; k < 14; k++) if (r[k] !== prev[k] && !(k === 13 && r[k] === 0xFF)) { cmd.push(0xA0, k, r[k]); prev[k] = r[k]; }
+      cmd.push(0x62);
+    });
+    cmd.push(0x66);
+    const V = new Uint8Array(0x80 + cmd.length), hd = new DataView(V.buffer);
+    V.set(Buffer.from('Vgm '), 0); hd.setUint32(4, V.length - 4, true); hd.setUint32(8, 0x151, true); hd.setUint32(0x18, 32 * 735, true);
+    hd.setUint32(0x1C, loopAt - 0x1C, true); hd.setUint32(0x20, 32 * 735, true); hd.setUint32(0x34, 0x80 - 0x34, true); hd.setUint32(0x74, clock, true);
+    V.set(cmd, 0x80);
+    const ab = R.readVgm(V), ax = R.readVgm(V, { exact: true });
+    check(ab.channels === 4 && /60 ticks a second/.test(ab.notes[0]) && json(rowsOf(ax, 0)) === json([0, 8, 16, 24].map((r, k) => `${r}:${[60, 64, 67, 72][k]}`)),
+      'AY (VGM): a log of the chip alone, its rate found from the writes, square A\'s notes every 8 frames, each struck as its volume jumps up');
+    check(json(moduleNotes(ab, 3000)) === json(moduleNotes(ax, 3000)) && ab.loop === 0, 'AY (VGM): best effort plays the same notes at the same times; the log\'s loop point the loop');
+    check(instOf(ax, 1) === 'Buzzer (saw)' && json(rowsOf(ax, 1)) === json([`0:${midi(clock / (256 * Math.round(clock / (256 * 110))))}`]),
+      'AY (VGM): a fast repeating envelope with no tone is a buzzer, a saw at the envelope\'s pitch');
+    check(/^Noise/.test(instOf(ax, 3)) && json(rowsOf(ax, 3)) === json([`0:${midi(clock / 80 / 8)}`, `16:${midi(clock / 80 / 8)}`]),
+      'AY (VGM): the noise mixed into C a channel of its own, at the generator\'s rate, struck at 0 and 16');
+    stable(ab, 'AY (VGM, best effort)'); stable(ax, 'AY (VGM, exact)');
+    // the same beside a YM2413 (an MSX): the AY's channels first, then the FM chip's note
+    const fmCmd = [0x51, 0x30, 0x10, 0x51, 0x10, 0xAC, 0x51, 0x20, 0x19], M = new Uint8Array(V.length + fmCmd.length), md = new DataView(M.buffer);
+    M.set(V.subarray(0, 0x80)); M.set(fmCmd, 0x80); M.set(V.subarray(0x80), 0x80 + fmCmd.length);
+    md.setUint32(4, M.length - 4, true); md.setUint32(0x10, 3579545, true); md.setUint32(0x1C, loopAt + fmCmd.length - 0x1C, true);
+    const mx = R.readVgm(M, { exact: true });
+    check(mx.channels === 5 && json(rowsOf(mx, 0)) === json(rowsOf(ax, 0)) && json(rowsOf(mx, 3)) === json(rowsOf(ax, 3)) && rowsOf(mx, 4).length === 1 &&
+      mx.notes.some((n) => /AY-3-8910's squares/.test(n)) && mx.notes.some((n) => /YM2413/.test(n)), 'AY (VGM): beside a YM2413 (MSX) the AY keeps channels 1-4, the FM chip\'s note on 5');
+  }
+  // YM files: YM3! (no header), YM5! (a digidrum on C at frames 0 and 16, looping from frame 16), packed and stored in LHA archives
+  const ymInterleave = (frames, regs) => Uint8Array.from({ length: frames.length * regs }, (_, i) => frames[i % frames.length][Math.floor(i / frames.length)]);
+  const ym3 = new Uint8Array([...Buffer.from('YM3!'), ...ymInterleave(ayFrames(2000000, 32), 14)]);
+  const drum = Uint8Array.from({ length: 800 }, (_, k) => 128 + Math.round(100 * Math.sin(k / 5) * (1 - k / 800)));
+  const be = (v, n) => Array.from({ length: n }, (_, k) => (v >>> (8 * (n - 1 - k))) & 0xFF);
+  const ym5Frames = ayFrames(2000000, 32, (r, f) => { if (f % 16 === 0) { r[3] |= 3 << 4; r[10] = 0; r[8] |= 1 << 5; r[15] = 77; } });
+  const ym5 = new Uint8Array([...Buffer.from('YM5!LeOnArD!'), ...be(32, 4), ...be(1, 4), ...be(1, 2), ...be(2000000, 4), ...be(50, 2), ...be(16, 4), ...be(0, 2),
+    ...be(drum.length, 4), ...drum, ...Buffer.from('Tune\0Someone\0Made in the test\0'), ...ymInterleave(ym5Frames, 16), ...Buffer.from('End!')]);
+  const crc16 = (d) => { let c = 0; for (const x of d) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xA001 : c >>> 1; } return c; };
+  const le = (v, n) => Array.from({ length: n }, (_, k) => (v >>> (8 * k)) & 0xFF);
+  // -lh5-: greedy LZ77 over the 8 KB window, one block of canonical Huffman codes (the decoder's inverse)
+  const lh5 = (data) => {
+    const toks = [];
+    for (let i = 0; i < data.length;) {
+      let bl = 0, bd = 0;
+      for (let j = Math.max(0, i - 8192); j < i; j++) { let l = 0; while (l < 256 && i + l < data.length && data[j + l] === data[i + l]) l++; if (l > bl) { bl = l; bd = i - j; } }
+      if (bl >= 3) { toks.push([253 + bl, bd - 1]); i += bl; } else toks.push([data[i++], -1]);
+    }
+    const lengths = (freq) => {
+      const len = new Uint8Array(freq.length);
+      let heap = freq.map((f, s) => ({ f, syms: [s] })).filter((x) => x.f);
+      while (heap.length > 1) { heap.sort((a, b) => a.f - b.f); const [a, b] = heap.splice(0, 2); for (const s of [...a.syms, ...b.syms]) len[s]++; heap.push({ f: a.f + b.f, syms: [...a.syms, ...b.syms] }); }
+      return { len, single: heap.length === 1 && len.every((l) => !l) ? heap[0].syms[0] : -1 };
+    };
+    const codes = (len) => { const c = new Array(len.length), next = []; let code = 0; for (let l = 1; l <= 16; l++) { next[l] = code; code = (code + len.filter((x) => x === l).length) << 1; } len.forEach((l, s) => { if (l) c[s] = next[l]++; }); return c; };
+    const out = []; let acc = 0, nb = 0;
+    const put = (v, n) => { for (let k = n - 1; k >= 0; k--) { acc = acc << 1 | ((v >> k) & 1); if (++nb === 8) { out.push(acc); acc = 0; nb = 0; } } };
+    const ptTree = (t, nbit, special) => {
+      if (t.single >= 0) { put(0, nbit); put(t.single, nbit); return; }
+      let n = t.len.length; while (n && !t.len[n - 1]) n--;
+      put(n, nbit);
+      for (let i = 0; i < n; i++) { const l = t.len[i]; if (l < 7) put(l, 3); else { put(7, 3); for (let k = 7; k < l; k++) put(1, 1); put(0, 1); } if (i + 1 === special) put(0, 2); }
+    };
+    const emit = (t, c, s) => { if (t.single < 0) put(c[s], t.len[s]); };
+    const psym = (p) => (p ? 32 - Math.clz32(p) : 0);
+    const cf = new Array(510).fill(0), pf = new Array(14).fill(0);
+    for (const [c, p] of toks) { cf[c]++; if (p >= 0) pf[psym(p)]++; }
+    if (!pf.some(Boolean)) pf[0] = 1;
+    const ct = lengths(cf), pt = lengths(pf), cc = codes(ct.len), pc = codes(pt.len);
+    let nC = 510; while (!ct.len[nC - 1]) nC--;
+    const tsyms = Array.from(ct.len.subarray(0, nC), (l) => (l ? l + 2 : 0)), tf = new Array(19).fill(0);
+    for (const s of tsyms) tf[s]++;
+    const tt = lengths(tf), tc = codes(tt.len);
+    put(toks.length, 16); ptTree(tt, 5, 3); put(nC, 9); for (const s of tsyms) emit(tt, tc, s); ptTree(pt, 4, -1);
+    for (const [c, p] of toks) { emit(ct, cc, c); if (p >= 0) { const j = psym(p); emit(pt, pc, j); if (j > 1) put(p - (1 << (j - 1)), j - 1); } }
+    put(0, 7);
+    return Uint8Array.from(out);
+  };
+  const lzh0 = (method, packed, data, name) => {         // a level-0 header
+    const h = [...Buffer.from(method), ...le(packed.length, 4), ...le(data.length, 4), 0, 0, 0, 0, 0x20, 0, name.length, ...Buffer.from(name), ...le(crc16(data), 2)];
+    return Uint8Array.from([h.length, h.reduce((a, b) => a + b, 0) & 0xFF, ...h, ...packed, 0]);
+  };
+  const lzh2 = (data, name) => {                         // a level-2 header, stored (-lh0-), the name in an extended header
+    const ext = [1, ...Buffer.from(name), 0, 0], size = 26 + ext.length;
+    return Uint8Array.from([...le(size, 2), ...Buffer.from('-lh0-'), ...le(data.length, 4), ...le(data.length, 4), 0, 0, 0, 0, 0x20, 2, ...le(crc16(data), 2), 0x55, ...le(ext.length, 2), ...ext, ...data, 0]);
+  };
+  const packed = lh5(ym5), L5 = lzh0('-lh5-', packed, ym5, 'TUNE.YM'), L0 = lzh2(ym5, 'TUNE.YM');
+  const un5 = R.lhaExtract(L5), un0 = R.lhaExtract(L0);
+  check(packed.length < ym5.length && same(un5.data, ym5) && un5.name === 'TUNE.YM' && same(un0.data, ym5) && un0.name === 'TUNE.YM',
+    'LHA: an lh5-packed archive (level 0) and a stored one (level 2) unpack to the file, CRC checked');
+  const bad = Uint8Array.from(L5); bad[bad.length - 8] ^= 0x55;
+  let threw = false; try { R.lhaExtract(bad); } catch { threw = true; }
+  check(threw && R.isYm(ym3) && R.isYm(ym5) && R.isYm(L5) && R.isYm(L0) && !R.isYm(new Uint8Array(64)) && !R.isPt3(ym5), 'YM: recognised plain and in either archive; a damaged archive refused');
+  const y3 = R.readYm(ym3, { exact: true }), y5 = R.readYm(ym5, { exact: true }), y5b = R.readYm(ym5), yz = R.readYm(L5, { exact: true });
+  const want = [0, 8, 16, 24].map((r, k) => `${r}:${[60, 64, 67, 72][k]}`);
+  check(json(rowsOf(y3, 0)) === json(want) && json(rowsOf(y5, 0)) === json(want) && y3.loop === 0 && loopRow(y5) === 16,
+    'YM: YM3! and YM5! give square A\'s notes, struck as the volume jumps up; YM3! loops from the start, YM5! from its loop frame');
+  check(instOf(y5, 1) === 'Buzzer (saw)' && json(rowsOf(y5, 1)) === json([`0:${midi(2000000 / (256 * 71))}`]) && y5.name === 'Tune' && y5.auth === 'Someone',
+    'YM: the buzzer, the YM5! names');
+  check(y5.channels === 5 && y5.waves.length === 1 && Math.abs(y5.waves[0].rate - 2457600 / 308) < 1 && json(rowsOf(y5, 4)) === json(['0:60', '16:60']) && rowsOf(y5, 2).length === 0,
+    'YM: the YM5! digidrum a sample on channel 5, at its timer\'s rate, struck at 0 and 16; its channel silent meanwhile');
+  check(json(moduleNotes(y5b, 3000)) === json(moduleNotes(y5, 3000)) && json(moduleNotes(yz, 3000)) === json(moduleNotes(y5, 3000)),
+    'YM: best effort plays the same notes; the packed file gives the same song');
+  stable(y5b, 'YM (best effort)'); stable(y5, 'YM (exact)');
+  // a Pro Tracker 3.5 module: A plays four notes (sample 2, falling), B a buzzer (envelope 8 from the pattern, sample 4), C a noise drum (sample 3)
+  const m = new Uint8Array(1024), put16 = (o, v) => { m[o] = v & 0xFF; m[o + 1] = v >> 8; };
+  m.set(Buffer.from('ProTracker 3.5 compilation of Test tune'.padEnd(62, ' ') + ' by ' + 'Someone'.padEnd(32, ' ') + ' '), 0);
+  m[99] = 0; m[100] = 3; m[101] = 2; m[102] = 1;
+  m.set([0, 3, 0xFF], 201);
+  let at = 256;
+  const block = (bytes) => { const o = at; m.set(bytes, o); at += bytes.length; return o; };
+  put16(169, block([0, 1, 0]));                                                    // ornament 0: none
+  const line = (b0, b1, tone = 0) => [b0, b1, tone & 0xFF, (tone >> 8) & 0xFF];
+  put16(105 + 2, block([0, 1, ...line(1, 0x8F)]));                                // sample 1: square, full
+  put16(105 + 4, block([3, 4, ...line(1, 0x8F), ...line(1, 0x8C), ...line(1, 0x89), ...line(1, 0x86)]));   // sample 2: falling
+  put16(105 + 6, block([3, 4, ...line(11, 0x1F), ...line(11, 0x1A), ...line(11, 0x15), ...line(11, 0x10)]));  // sample 3: noise 5, tone off
+  put16(105 + 8, block([0, 1, ...line(0, 0x9F)]));                                // sample 4: the envelope, tone and noise off
+  const ep = Math.round(1773400 / (256 * 55));
+  const pats = [[0xD2, 0xB1, 2, 0x50 + 48, 0x50 + 52, 0x50 + 55, 0x50 + 60, 0], [0xB1, 8, 0x18, ep >> 8, ep & 0xFF, 8, 0x50 + 24], [0xD3, 0xB1, 4, 0x50 + 36, 0x50 + 36],
+    [0xD2, 0xB1, 2, 0x50 + 60, 0x50 + 55, 0x50 + 52, 0x50 + 48, 0], [0xB1, 8, 0xC0], [0xB1, 8, 0xD0]].map(block);
+  m[103] = at & 0xFF; m[104] = at >> 8; pats.forEach((p) => { put16(at, p); at += 2; });
+  const P = m.subarray(0, at);
+  const pb = R.readPt3(P), px = R.readPt3(P, { exact: true });
+  const pt = (n) => midi(1773400 / (16 * n));                                    // version 3.5, table 0: C-5 0xC2, E-5 0x9A, G-5 0x82, C-6 0x61
+  check(R.isPt3(P) && pb.name === 'Test tune' && pb.auth === 'Someone' && json(rowsOf(px, 0)) ===
+    json([0, 6, 12, 18, 24, 30, 36, 42].map((r, k) => `${r}:${pt([0xC2, 0x9A, 0x82, 0x61, 0x61, 0x82, 0x9A, 0xC2][k])}`)),
+  'PT3: the module played: A\'s notes from the pattern, two rows each at speed 3, up then down in the next position');
+  check(loopRow(px) === 24 && px.order.reduce((n, k) => n + px.patterns[k].rows, 0) === 48, 'PT3: it loops to its loop position (the second, from frame 24)');
+  check(instOf(px, 1) === 'Buzzer (saw)' && json(rowsOf(px, 1)) === json([`0:${midi(1773400 / (256 * ep))}`]), 'PT3: the pattern\'s envelope with no tone or noise a buzzer, until the pause');
+  check(json(rowsOf(px, 3)) === json([`0:${midi(1773400 / 80 / 8)}`, `12:${midi(1773400 / 80 / 8)}`]) && rowsOf(px, 2).length === 0,
+    'PT3: the noise drum on the noise channel at the sample\'s noise period, struck by each note; its square silent');
+  check(json(moduleNotes(pb, 3000)) === json(moduleNotes(px, 3000)), 'PT3: best effort plays the same notes at the same times');
+  stable(pb, 'PT3 (best effort)'); stable(px, 'PT3 (exact)');
+  const tmp = fs.mkdtempSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '.ay-'));
+  try {
+    const { execFileSync } = await import('child_process');
+    for (const [name, bytes, song] of [['t.ym', L5, R.readYm(L5)], ['t.pt3', P, pb]]) {
+      fs.writeFileSync(path.join(tmp, name), bytes);
+      execFileSync(process.execPath, [path.join(WEB, 'converters', 'ym2rsng.js'), path.join(tmp, name), '-o', path.join(tmp, 'out.rsng')], { stdio: 'pipe' });
+      const cli = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 'out.rsng'))).buffer);
+      check(json(moduleNotes(cli, 3000)) === json(moduleNotes(song, 3000)), `ym2rsng.js: the same song from the command line (${name})`);
+    }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 console.log(`${checks - failed}/${checks} checks passed`);
