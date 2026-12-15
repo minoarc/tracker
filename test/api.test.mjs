@@ -7,7 +7,8 @@
 //   4. open and save: a Minoarc song read back, a module converted, base64;
 //   5. WebMCP: each of the three forms registered on fakes, in the agreed order;
 //   6. the MCP server over stdio: initialize, tools/list, tools/call, files
-//      inside --root only (no way out by .. or by a link).
+//      inside --root only (no way out by .. or by a link);
+//   7. the sound: the song rendered by its own engine, measured, drawn, written.
 
 import fs from 'fs';
 import os from 'os';
@@ -286,11 +287,82 @@ const plain = (x) => JSON.stringify(x) === JSON.stringify(JSON.parse(JSON.string
       check((await rpc('tools/call', { name: 'nope', arguments: {} })).error.code === -32602, 'MCP: an unknown tool');
       check((await rpc('no/such', {})).error.code === -32601, 'MCP: an unknown method');
       check(JSON.stringify((await rpc('ping', {})).result) === '{}', 'MCP: ping');
+      const sg = await call('spectrogram', { positions: 1, width: 64, height: 32 });
+      check(!sg.isError && sg.content[0].type === 'image' && sg.content[0].mimeType === 'image/png' && !('png' in sg.structuredContent) && sg.structuredContent.width === 64,
+        'MCP: a spectrogram is an image the client can look at');
+      const wav = await call('renderAudio', { positions: 1, path: 'in.wav' });
+      check(!wav.isError && wav.structuredContent.path === 'in.wav' && fs.readFileSync(path.join(root, 'in.wav')).toString('latin1', 0, 4) === 'RIFF', 'MCP: renderAudio writes a WAV in the root');
+      for (const [args, what] of [[{ positions: 1 }, 'no path'], [{ positions: 1, path: '../x.wav' }, '..'], [{ positions: 1, path: 'out/x.wav' }, 'a folder link'], [{ positions: 1, path: 'x.rsng' }, 'not .wav']])
+        check((await call('renderAudio', args)).isError, `MCP: renderAudio refuses ${what}`);
+      check(!fs.existsSync(path.join(tmp, 'x.wav')) && !fs.existsSync(path.join(outside, 'x.wav')), 'MCP: no WAV outside the root');
     } finally { child.stdin.end(); child.kill(); }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
+}
+
+// ---------------------------------------------------------------- 7. the sound
+{
+  const compiled = R.soundEngine(fs.readFileSync(path.join(ROOT, 'engine', 'player.wasm')));
+  const engine = () => compiled;
+  const api = R.buildApi({ engine });
+  // A4 on channel 0 for rows 0-7, E5 on channel 1 from row 8; silence after row 16.
+  await api.setPattern({ pattern: 0, rows: 32 });
+  await api.setCells({ pattern: 0, cells: [
+    { row: 0, channel: 0, note: 'A-4', instrument: 0 }, { row: 8, channel: 0, note: 'off' },
+    { row: 8, channel: 1, note: 'E-5', instrument: 0 }, { row: 16, channel: 1, note: 'off' },
+  ] });
+  const song = await api.getSong();
+  const a = await api.analyseAudio({ windowMs: 50 });
+  const rowSeconds = 60 / (song.bpm * song.ticksPerBeat) * song.ticksPerRow;
+  check(plain(a) && a.ended === 'end' && Math.abs(a.seconds - 32 * rowSeconds) < 0.02, `analyseAudio: the whole song, ${a.seconds} s`);
+  const inRows = (lo, hi) => a.windows.filter((w) => w.row >= lo + 1 && w.row < hi - 1);
+  check(inRows(0, 8).every((w) => w.note === 'A-4' && Math.abs(w.cents) < 10), 'analyseAudio: A-4 in rows 0-7');
+  check(inRows(8, 16).every((w) => w.note === 'E-5'), 'analyseAudio: E-5 in rows 8-15');
+  check(a.windows.filter((w) => w.row >= 24).every((w) => w.rmsDb < -60 && w.note === undefined), 'analyseAudio: silence at the end');
+  check(a.onsets.some((o) => o.row === 0 && o.note === 'A-4') && a.onsets.some((o) => o.row === 8 && o.note === 'E-5'), 'analyseAudio: the two note starts, with their rows');
+  check(a.windows.every((w) => w.orderPosition === 0 && w.pattern === 0), 'analyseAudio: each window has its place');
+  check(a.peakDb < 0 && a.clippedFrames === 0, 'analyseAudio: peak and clipping');
+  const apart = await api.analyseAudio({ channelsApart: true, channels: [0, 1], windowMs: 100 });
+  const heard = (r) => new Set(r.windows.filter((w) => w.note).map((w) => w.note));
+  check(apart.channels.length === 2 && same([...heard(apart.channels[0])], ['A-4']) && same([...heard(apart.channels[1])], ['E-5']), 'analyseAudio: each channel alone');
+  const solo = await api.analyseAudio({ channels: [1] });
+  check(solo.windows.filter((w) => w.row < 7).every((w) => w.rmsDb < -60), 'analyseAudio: channel 1 alone is silent while channel 0 plays');
+  const cut = await api.analyseAudio({ seconds: 0.5 });
+  check(cut.ended === 'seconds' && Math.abs(cut.seconds - 0.5) < 0.01, 'analyseAudio: seconds');
+  await refuses(api.analyseAudio({ channels: [4] }), /past the song's 4 channels/, 'a channel past the song');
+  await refuses(api.analyseAudio({ fromPosition: 3 }), /past the end of the order list/, 'an order position past the end');
+  // tempo kept when its channel is silenced
+  await api.setCells({ pattern: 0, cells: [{ row: 0, channel: 3, effect: 'F', param: song.bpm * 2 }] });
+  const fast = await api.analyseAudio({ channels: [0] });
+  check(Math.abs(fast.seconds - 16 * rowSeconds) < 0.02, `analyseAudio: a tempo change on a silenced channel still counts (${fast.seconds} s)`);
+  await api.undo();
+
+  const sg = await api.spectrogram({ width: 100, height: 64 });
+  const png = R.fromBase64(sg.png);
+  check(same([...png.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]) && sg.width === 100 && sg.height === 64 && sg.positions[0].orderPosition === 0, 'spectrogram: a PNG');
+  const dv = new DataView(png.buffer, png.byteOffset);
+  check(dv.getUint32(16) === 100 && dv.getUint32(20) === 64 && png[24] === 8 && png[25] === 3, 'spectrogram: 8-bit palette, its size in the header');
+  // the image data inflates back to rows of the right length
+  const idat = (() => { let o = 8; for (;;) { const n = dv.getUint32(o), t = String.fromCharCode(...png.slice(o + 4, o + 8)); if (t === 'IDAT') return png.slice(o + 8, o + 8 + n); o += 12 + n; } })();
+  check(R.inflateRaw(idat.slice(2, -4)).length === 64 * 101, 'spectrogram: its pixels inflate back');
+  await refuses(api.spectrogram({ minHz: 5000, maxHz: 1000 }), /below maxHz/, 'minHz above maxHz');
+
+  const w = await api.renderAudio({ positions: 1, seconds: 1 });
+  const wb = R.fromBase64(w.data), wv = new DataView(wb.buffer, wb.byteOffset);
+  check(String.fromCharCode(...wb.slice(0, 4)) === 'RIFF' && wv.getUint32(24, true) === 48000 && wv.getUint16(22, true) === 2 && wv.getUint32(40, true) === 48000 * 4 && w.bytes === wb.length,
+    'renderAudio: one second of 16-bit stereo WAV');
+  await api.setPattern({ pattern: 0, rows: 128 });
+  await refuses(api.renderAudio({}), /at most 10 seconds/, 'a long WAV with no file to write');
+  await api.undo();
+  await refuses(api.renderAudio({ path: 'x.wav' }), /cannot write files/, 'a path where nothing is written');
+  const saved = [];
+  const api2 = R.buildApi({ engine, saveAudio: (bytes, o) => { saved.push([bytes.length, o]); return { fileName: o.fileName }; } });
+  const r2 = await api2.renderAudio({ seconds: 0.25 });
+  check(r2.saved && saved.length === 1 && saved[0][1].fileName === 'song.wav' && saved[0][1].path === null && !('data' in r2), 'renderAudio: handed to the host to save');
+  check((await api.getSong()).dirty === true && !(await api.getSong()).name.includes('wav'), 'the sound tools change nothing');
+  await refuses(R.buildApi().analyseAudio({}), /no audio engine/, 'a host with no engine');
 }
 
 console.log(`${checks - failed}/${checks} checks passed`);
