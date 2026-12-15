@@ -282,10 +282,13 @@ const NOTE_KEYS = { KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyV: 5, KeyG: 
   KeyI: 24, Digit9: 25, KeyO: 26, Digit0: 27, KeyP: 28 };
 const SUBCOLS = 8;          // note, inst hi, inst lo, vol hi, vol lo, fx, param hi, param lo
 
-let song = R.newSong(4);
+// The song lives in the API's session (src/api.js): the page's controls,
+// document.minoarc.tracker and WebMCP all edit it through the same tools,
+// with one undo. `song` is always S.song (the API replaces it on new and open).
+const S = R.apiSession();
+let song = S.song;
 const cur = { order: 0, row: 0, ch: 0, col: 0, inst: 0, op: 1 };
-let dirty = false, instDirty = true, fileHandle = null, fileName = 'song.rsng';
-let undo = [], clip = null;
+let instDirty = true, fileHandle = null, clip = null, saveAsNext = false;
 let playing = null;          // { mode, start, rows: [[orderIndex, rows]...], loopRow }
 let playRow = -1, playOrder = -1;
 
@@ -360,7 +363,7 @@ function onEngine(m) {
 // it, has changed.
 let chased = {};
 async function play(mode, k = cur.order, row = 0) {
-  if (!(await engine())) return;
+  if (!(await engine())) return false;
   const only = mode === 'pattern', len = (i) => song.patterns[song.order[i]].rows;
   // the order positions as the play runs through them (R.playOrder, as compiled)
   const { seq, loopAt } = row && !only ? R.playOrder(song, k + 1) : R.playOrder(song, k, only);
@@ -371,6 +374,7 @@ async function play(mode, k = cur.order, row = 0) {
   load(R.writePlay(song, k, only, chased, row), true);
   instDirty = false;
   status(only ? `Playing pattern ${R.hex2(song.order[k])} on repeat.` : 'Playing from order position ' + R.hex2(k) + '.');
+  return true;
 }
 // A change of the song's timing while it plays: play on from the next row
 // with the new timing (the notes sounding then are cut).
@@ -406,12 +410,33 @@ function release(code) {
 // ---------------------------------------------------------------- editing
 const pattern = () => song.patterns[song.order[cur.order]];
 function status(text, error) { $('status').textContent = text; $('status').classList.toggle('error', !!error); }
-function changed(inst) { dirty = true; if (inst) instDirty = true; }
-function snapshot() {
-  const pi = song.order[cur.order];
-  undo.push({ pi, rows: song.patterns[pi].rows, cells: clone(song.patterns[pi].cells) });
-  if (undo.length > 200) undo.shift();
+// An edit through the API: its result, or null when it was refused (the reason in the status line).
+async function edit(tool, input) {
+  try { return await api.call(tool, input); }
+  catch (e) { status(e.message, true); renderGrid(); return null; }
 }
+// Cells of the pattern at the cursor's order position.
+const setCells = (cells) => edit('setCells', { pattern: song.order[cur.order], cells });
+// Told by the API after every edit: a new song starts from the top; any
+// other edit keeps the cursor where it can be and redraws.
+function songChanged() {
+  if (S.song !== song) {
+    stop();
+    song = S.song; fileHandle = null;
+    Object.assign(cur, { order: 0, row: 0, ch: 0, col: 0, inst: 0 });
+    chased = {}; R.chase(song, chased);     // every position's start, worked out now
+  }
+  cur.order = Math.min(cur.order, song.order.length - 1);
+  cur.row = Math.min(cur.row, pattern().rows - 1);
+  cur.ch = Math.min(cur.ch, song.channels - 1);
+  cur.inst = Math.max(0, Math.min(cur.inst, song.instruments.length - 1));
+  instDirty = true;
+  document.title = `${song.name || S.fileName} · Minoarc tracker`;
+  renderAll();
+}
+// A change the API has no tool for (a sample from a sound file, a copy of a
+// sample): one undo step all the same, then the same redraw.
+function pageEdit(label, parts, f) { R.remember(S, label, parts); f(); songChanged(); }
 function clone(x) {
   return Array.isArray(x) ? x.map(clone) : x instanceof Uint8Array ? x.slice()
     : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, clone(v)])) : x;
@@ -421,48 +446,33 @@ function cellAt(ch, row, make) {
   if (!col[row] && make) col[row] = R.emptyCell();
   return col[row];
 }
-function tidy(ch, row) { const col = pattern().cells[ch]; if (R.cellEmpty(col[row])) col[row] = null; }
 function advance() { const st = +$('step').value || 0; cur.row = Math.min(pattern().rows - 1, cur.row + st); }
+// The cell at the cursor, as setCells takes it; the cursor moves on first, so the redraw shows it there.
+function enterCell(fields) {
+  const at = { row: cur.row, channel: cur.ch };
+  advance();
+  return setCells([Object.assign(at, fields)]);
+}
 
 function enterNote(n) {
-  snapshot();
-  const c = cellAt(cur.ch, cur.row, true);
-  c.note = Math.max(0, Math.min(127, n)); c.off = false;
-  if (song.instruments.length) c.inst = cur.inst;
-  changed(); advance(); renderAll();
+  enterCell(Object.assign({ note: Math.max(0, Math.min(127, n)) }, song.instruments.length ? { instrument: cur.inst } : {}));
 }
-function enterOff() {
-  snapshot();
-  const c = cellAt(cur.ch, cur.row, true);
-  c.note = null; c.off = true; c.inst = null;
-  if (c.fx === 3) { c.fx = null; c.param = 0; }
-  changed(); advance(); renderAll();
-}
+function enterOff() { enterCell({ note: 'off' }); }
 function enterHex(d) {
-  const col = cur.col;
+  const col = cur.col, c = cellAt(cur.ch, cur.row, false) || R.emptyCell();
   if (col === 5 && !FX_OK.has(d)) { status(`Effect ${R.FX_LETTERS[d]} is not one this tracker writes (0, 1, 2, 3, 4, A, F).`, true); return; }
-  snapshot();
-  const c = cellAt(cur.ch, cur.row, true);
   const set = (v, hi) => ((v === null ? 0 : v) & (hi ? 0x0F : 0xF0)) | (hi ? d << 4 : d);
-  if (col === 1 || col === 2) c.inst = Math.min(song.instruments.length ? 255 : 0, set(c.inst, col === 1));
-  else if (col === 3 || col === 4) c.vol = set(c.vol, col === 3);
-  else if (col === 5) { c.fx = d; if (c.param === undefined) c.param = 0; }
-  else if (col === 6 || col === 7) { if (c.fx === null) c.fx = 0; c.param = set(c.param, col === 6); }
-  tidy(cur.ch, cur.row); changed(); advance(); renderAll();
+  if (col === 1 || col === 2) enterCell({ instrument: Math.min(song.instruments.length ? 255 : 0, set(c.inst, col === 1)) });
+  else if (col === 3 || col === 4) enterCell({ volume: set(c.vol, col === 3) });
+  else if (col === 5) enterCell(Object.assign({ effect: R.FX_LETTERS[d] }, c.fx === null ? { param: 0 } : {}));
+  else if (col === 6 || col === 7) enterCell({ param: set(c.fx === null ? 0 : c.param, col === 6) });
 }
 function clearField(whole) {
   const c = cellAt(cur.ch, cur.row, false);
-  if (!c) return advanceAndRender();
-  snapshot();
-  if (whole) pattern().cells[cur.ch][cur.row] = null;
-  else if (cur.col === 0) { c.note = null; c.off = false; c.inst = null; if (c.fx === 3) { c.fx = null; c.param = 0; } }
-  else if (cur.col <= 2) c.inst = null;
-  else if (cur.col <= 4) c.vol = null;
-  else { c.fx = null; c.param = 0; }
-  if (!whole) tidy(cur.ch, cur.row);
-  changed(); advanceAndRender();
+  if (!c) { advance(); renderAll(); return; }
+  enterCell(whole ? { clear: true } : cur.col === 0 ? { note: null, instrument: null } : cur.col <= 2 ? { instrument: null }
+    : cur.col <= 4 ? { volume: null } : { effect: null });
 }
-function advanceAndRender() { advance(); renderAll(); }
 
 function move(dRow, dCol) {
   const p = pattern();
@@ -590,24 +600,12 @@ function renderInstruments() {
     const ms = /attack|decay|release/.test(n) && !/sustain_decay/.test(n) ? `${Math.round(R.envMs(v))} ms. ` : '';
     return `<label for="${id}" title="${escapeHtml(ms + fieldHelp(n))}">${n.replace(/_/g, ' ')}</label>${input}`;
   }).join('');
+  const k = cur.inst, o = cur.op;
   for (const [n, off, t] of fields) $(`f-${off}`).onchange = (e) => {
-    const was = R.getField(ins.bytes, off, t);
-    R.setField(ins.bytes, off, t, +e.target.value);
-    if (n === 'wave' || n === 'flags') {
-      if (n === 'wave') {
-        // the width defaults (console_sys.h): a square for a pulse, none for the rest
-        const w = off + 4, width = R.getField(ins.bytes, w, 'u16'), pulse = 3, now = ins.bytes[off];
-        if (was === pulse && now !== pulse && width === 32768) R.setField(ins.bytes, w, 'u16', 0);
-        if (was !== pulse && now === pulse && width === 0) R.setField(ins.bytes, w, 'u16', 32768);
-        giveWave(ins, cur.op);
-      }
-      changed(true); renderInstruments(); return;
-    }
-    const v = R.getField(ins.bytes, off, t);
-    if (e.target.tagName === 'INPUT' && +e.target.value !== v) e.target.value = v;   // clamped
-    const label = e.target.previousElementSibling;
-    if (label && / ms\. /.test(label.title)) label.title = `${Math.round(R.envMs(v))} ms. ${fieldHelp(n)}`;
-    changed(true);                                  // the field stays as it is: no redraw takes it away
+    const [lo, hi] = t === 'i8' ? [-128, 127] : t === 'u16' ? [0, 65535] : [0, 255];
+    const v = Math.max(lo, Math.min(hi, Math.round(+e.target.value) || 0));      // clamped, as the field's type
+    // the width default and a wavetable's own table come with a wave change (src/api.js setOperatorField)
+    edit('setInstrument', o >= 0 ? { instrument: k, operators: [0, 1, 2, 3].map((i) => (i === o ? { [n]: v } : {})) } : { instrument: k, fields: { [n]: v } });
   };
   renderWave(ins);
   restoreFocus(focused);
@@ -621,15 +619,6 @@ function renderInstruments() {
 const opWave = (ins, o) => R.getU32(ins.bytes, o * 20 + 16);
 const setOpWave = (ins, o, k) => R.setU32(ins.bytes, o * 20 + 16, k);
 const opKind = (ins, o) => ({ [R.WAVE_TABLE]: 'table', [R.WAVE_SAMPLE]: 'sample' })[ins.bytes[o * 20]] || null;
-// a wavetable operator without a table of its own gets a new one
-function giveWave(ins, o) {
-  const kind = opKind(ins, o), w = song.waves[opWave(ins, o)];
-  if (kind === 'table' && !(w && w.kind === 'table')) setOpWave(ins, o, song.waves.push(R.newTable()) - 1);
-  if (kind === 'sample' && !(w && w.kind === 'sample')) {
-    const k = song.waves.findIndex((x) => x.kind === 'sample');
-    setOpWave(ins, o, k >= 0 ? k : R.NO_WAVE);
-  }
-}
 const waveLabel = (w, k) => `${w.kind === 'table' ? 'Table' : 'Sample'} ${k + 1}${w.name ? ' · ' + w.name : ''}` +
   (w.kind === 'table' ? ` (${w.steps.length} steps)` : ` (${(w.frames / (w.rate || 1)).toFixed(2)} s)`);
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -667,19 +656,22 @@ function renderWave(ins) {
     </div>`;
   if (kind === 'sample' && !w) html += '<div class="help">No sample yet: load a sound file.</div>';
   box.innerHTML = html;
-  const edited = () => { changed(true); };
-  $('w-sel').onchange = (e) => { if (+e.target.value >= 0) { setOpWave(ins, o, +e.target.value); edited(); renderInstruments(); } };
-  if ($('w-new')) $('w-new').onclick = () => { setOpWave(ins, o, song.waves.push(R.newTable(w ? w.steps.length : 32)) - 1); edited(); renderInstruments(); };
-  if ($('w-copy')) $('w-copy').onclick = () => {
-    const c = w.kind === 'table' ? Object.assign({}, w, { steps: w.steps.slice() }) : Object.assign({}, w, { data: w.data.slice() });
-    setOpWave(ins, o, song.waves.push(c) - 1); edited(); renderInstruments();
+  const ki = cur.inst, opOnly = (x) => [0, 1, 2, 3].map((i) => (i === o ? x : {}));
+  const useWave = (wave) => edit('setInstrument', { instrument: ki, operators: opOnly({ waveNumber: wave }) });
+  $('w-sel').onchange = (e) => { if (+e.target.value >= 0) useWave(+e.target.value); };
+  if ($('w-new')) $('w-new').onclick = async () => { const r = await edit('setWavetable', { length: w ? w.steps.length : 32 }); if (r) useWave(r.wave); };
+  if ($('w-copy')) $('w-copy').onclick = async () => {
+    if (w.kind === 'table') { const r = await edit('setWavetable', { steps: Array.from(w.steps), name: w.name }); if (r) useWave(r.wave); return; }
+    pageEdit('copy sample', { instruments: [ki] }, () => setOpWave(ins, o, song.waves.push(Object.assign({}, w, { data: w.data.slice() })) - 1));
   };
   $('w-load').onclick = () => { $('w-file').value = ''; $('w-file').click(); };
   if (!w) return;
   const cv = $('w-canvas');
   drawWave(cv, w);
-  $('w-name').oninput = (e) => { w.name = e.target.value; changed(); };
+  $('w-name').oninput = (e) => edit(kind === 'table' ? 'setWavetable' : 'setSample', { wave: k, name: e.target.value });
   if (kind === 'table') {
+    // drawn on a copy, which becomes the table's steps when the mouse lets go: one edit, one undo step
+    const draft = { kind: 'table', steps: w.steps.slice() };
     let last = null;
     const at = (e) => {
       const r = cv.getBoundingClientRect(), n = w.steps.length;
@@ -691,25 +683,25 @@ function renderWave(ins) {
       const [i, v] = at(e), [i0, v0] = last || [i, v];
       const step = i >= i0 ? 1 : -1;
       for (let j = i0; ; j += step) {                 // fill the steps between two mouse positions
-        w.steps[j] = i === i0 ? v : Math.round(v0 + (v - v0) * (j - i0) / (i - i0));
+        draft.steps[j] = i === i0 ? v : Math.round(v0 + (v - v0) * (j - i0) / (i - i0));
         if (j === i) break;
       }
       last = [i, v];
-      drawWave(cv, w);
+      drawWave(cv, draft);
     };
     cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); last = null; paint(e); };
     cv.onpointermove = (e) => { if (cv.hasPointerCapture(e.pointerId)) paint(e); };
-    cv.onpointerup = (e) => { cv.releasePointerCapture(e.pointerId); last = null; edited(); };
-    box.querySelectorAll('[data-shape]').forEach((b) => { b.onclick = () => { R.shapeTable(w, b.dataset.shape); edited(); drawWave(cv, w); }; });
-    $('w-len').onchange = (e) => { R.setTableLength(w, +e.target.value); edited(); renderInstruments(); };
-    $('w-bits').onchange = (e) => { if (e.target.value) { R.quantizeTable(w, +e.target.value); edited(); drawWave(cv, w); } e.target.value = ''; };
-    $('w-smooth').onchange = (e) => { ins.bytes[o * 20 + 6] ^= R.OP_TABLE_SMOOTH; edited(); renderInstruments(); };
+    cv.onpointerup = (e) => { cv.releasePointerCapture(e.pointerId); last = null; edit('setWavetable', { wave: k, steps: Array.from(draft.steps) }); };
+    box.querySelectorAll('[data-shape]').forEach((b) => { b.onclick = () => edit('setWavetable', { wave: k, shape: b.dataset.shape }); });
+    $('w-len').onchange = (e) => edit('setWavetable', { wave: k, length: Math.max(2, Math.min(1024, +e.target.value | 0)) });
+    $('w-bits').onchange = (e) => { if (e.target.value) edit('setWavetable', { wave: k, bits: +e.target.value }); e.target.value = ''; };
+    $('w-smooth').onchange = (e) => edit('setInstrument', { instrument: ki, operators: opOnly({ smooth: e.target.checked }) });
   } else {
-    const num = (id, f) => { $(id).onchange = (e) => { f(Math.max(0, +e.target.value | 0)); edited(); renderInstruments(); }; };
-    num('w-rate', (v) => { w.rate = Math.max(1, v); });
-    num('w-root', (v) => { w.root = Math.min(127, v); });
-    num('w-ls', (v) => { w.loopStart = Math.min(v, w.frames); w.loopLength = Math.min(w.loopLength, w.frames - w.loopStart); });
-    num('w-ll', (v) => { w.loopLength = Math.min(v, w.frames - w.loopStart); });
+    const num = (id, f) => { $(id).onchange = (e) => edit('setSample', Object.assign({ wave: k }, f(Math.max(0, +e.target.value | 0)))); };
+    num('w-rate', (v) => ({ rate: Math.max(1, Math.min(384000, v)) }));
+    num('w-root', (v) => ({ root: Math.min(127, v) }));
+    num('w-ls', (v) => { const ls = Math.min(v, w.frames); return { loopStart: ls, loopLength: Math.min(w.loopLength, w.frames - ls) }; });
+    num('w-ll', (v) => ({ loopLength: Math.min(v, w.frames - w.loopStart) }));
   }
 }
 function drawWave(cv, w) {
@@ -752,11 +744,9 @@ $('w-file').onchange = async (e) => {
     const buf = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await f.arrayBuffer());
     const mono = new Float32Array(buf.length);
     for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) mono[i] += d[i] / buf.numberOfChannels; }
-    const w = R.newSample(mono, buf.sampleRate);
+    const w = R.newSample(mono, buf.sampleRate), o = cur.op;
     w.name = f.name.replace(/\.[^.]+$/, '');
-    ins.bytes[cur.op * 20] = R.WAVE_SAMPLE;
-    setOpWave(ins, cur.op, song.waves.push(w) - 1);
-    changed(true); renderInstruments();
+    pageEdit('load sound', { instruments: [cur.inst] }, () => { ins.bytes[o * 20] = R.WAVE_SAMPLE; setOpWave(ins, o, song.waves.push(w) - 1); });
     status(`Loaded ${f.name}: ${(buf.length / buf.sampleRate).toFixed(2)} s as sample ${song.waves.length}, root note C-4.`);
   } catch (err) { status('Cannot read that sound file: ' + err.message, true); }
 };
@@ -836,13 +826,11 @@ $('x-add').onclick = () => {
   renderExtras();
 };
 $('x-cancel').onclick = () => $('extras').close();
-$('x-ok').onclick = () => {
-  snapshot();
-  const c = cellAt(cur.ch, cur.row, true);
-  const bytes = (it) => (it.raw ? it.raw : R.encodeExtra(it.op, it.values));
-  c.raw = xItems.filter((it) => !it.after).map(bytes);
-  c.post = xItems.filter((it) => it.after).map(bytes);
-  tidy(cur.ch, cur.row); changed(); $('extras').close(); renderAll();
+$('x-ok').onclick = async () => {
+  const json = (it) => R.extraToJson(it.raw ? it.raw : R.encodeExtra(it.op, it.values));
+  const r = await setCells([{ row: cur.row, channel: cur.ch, before: xItems.filter((it) => !it.after).map(json), after: xItems.filter((it) => it.after).map(json) }]);
+  if (!r) return;                       // refused: the popup stays open, the reason in the status line
+  $('extras').close();
   status(`Row ${R.hex2(cur.row)}, channel ${cur.ch + 1}: ${xItems.length} extra command${xItems.length === 1 ? '' : 's'}.`);
 };
 $('extras').addEventListener('close', () => $('gridwrap').focus());
@@ -1027,6 +1015,20 @@ const HELP_TABS = {
       runs until it repeats itself (the loop), falls silent, or to its ID666 length. Echo and pitch modulation are not
       carried over; noise plays as the synth's noise.</p>`,
 };
+HELP_TABS.Scripting = () => `
+    <p>The tracker can be driven by scripts and by AI agents, through the same tools as its own buttons. Every edit is
+      one step of the same undo (<kbd>Ctrl+Z</kbd>), and the page shows it at once.</p>
+    <h4>In the browser console</h4>
+    <p><code>document.minoarc.tracker</code> has <code>version</code>, <code>tools</code> (each tool's name, title,
+      description and input schema), <code>call(name, input)</code> and one method per tool, such as
+      <code>await document.minoarc.tracker.setCells({ pattern: 0, cells: [{ row: 0, channel: 0, note: 'C-4' }] })</code>.
+      Each returns plain JSON, or fails with a plain message and changes nothing.</p>
+    <h4>Browser agents (WebMCP)</h4>
+    <p>${api.webmcp ? `This browser has WebMCP (${escapeHtml(api.webmcp)}): the tools are offered to its agent.`
+      : 'This browser has no WebMCP, so no agent is offered the tools. In Chrome it can be turned on in chrome://flags (WebMCP for testing).'}</p>
+    <h4>The tools</h4>
+    <dl>${api.tools.map((t) => `<dt>${t.name}</dt><dd>${escapeHtml(t.description)}</dd>`).join('')}</dl>
+    <p>The same tools, working on song files, are in the tracker's repository as a local MCP server (<code>mcp/server.js</code>).</p>`;
 let helpTab = 'Instruments';
 function renderHelp() {
   $('h-tabs').innerHTML = Object.keys(HELP_TABS).map((t) => `<button type="button" data-t="${t}" class="${t === helpTab ? 'sel' : ''}">${t}</button>`).join('');
@@ -1041,45 +1043,28 @@ $('h-tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) { he
 $('h-body').onclick = (e) => {
   const b = e.target.closest('.algo'), ins = song.instruments[cur.inst];
   if (!b || !ins) return;
-  R.setField(ins.bytes, 80, 'u8', +b.dataset.a);
-  changed(true); renderHelp(); renderInstruments();
-  status(`${ins.name}: algorithm ${b.dataset.a}.`);
+  edit('setInstrument', { instrument: cur.inst, fields: { algorithm: +b.dataset.a } }).then((r) => {
+    if (r) { renderHelp(); status(`${ins.name}: algorithm ${b.dataset.a}.`); }
+  });
 };
 
 // ---------------------------------------------------------------- files
-function setSong(s, name, handle) {
-  stop();
-  song = s; fileName = name; fileHandle = handle || null;
-  Object.assign(cur, { order: 0, row: 0, ch: 0, col: 0, inst: 0 });
-  undo = []; dirty = false; instDirty = true;
-  chased = {}; R.chase(song, chased);     // every position's start, worked out now
-  document.title = `${song.name || name} · Minoarc tracker`;
-  renderAll();
-}
 // A Minoarc song, or a song of another kind converted on opening (a
-// ProTracker module, a Standard MIDI File); a converted one is saved as a
-// new .rsng, never over the file it came from.
+// ProTracker module, a Standard MIDI File, …), through the API's openSong;
+// a converted one is saved as a new .rsng, never over the file it came from.
 async function openBuffer(buf, name, handle) {
   try {
-    const opts = { exact: $('exact').checked }, bytes = new Uint8Array(buf), rsng = /\.rsng$/i.test(name);
-    const kind = rsng ? null : R.isMidi(bytes) ? 'midi' : R.isSid(bytes) ? 'sid' : R.isGbs(bytes) ? 'gbs' : R.isVgm(bytes) ? 'vgm' : R.isPt3(bytes) ? 'pt3' : R.isYm(bytes) ? 'ym' : R.isSpc(bytes) ? 'spc' : R.isNsf(bytes) || R.isNsfe(bytes) ? 'nsf' : R.isXm(bytes) || R.isS3m(bytes) || R.isIt(bytes) ? 'tracked'
-      : R.isMod(bytes) ? 'mod' : null, mod = !!kind;
-    if (kind === 'nsf' || kind === 'gbs') {   // a file of several songs: one is picked
-      const t = kind === 'nsf' ? R.readNsfFile(buf) : R.readGbsFile(buf);
-      if (t.songs > 1) {
-        const n = await pickSong(name, t.songs, kind === 'nsf' ? t.start : t.first, t.titles);
-        if (!n) { status(`Did not open ${name}.`); return; }
-        opts.song = n;
-      }
+    const bytes = new Uint8Array(buf), input = { name, data: R.toBase64(bytes), exact: $('exact').checked };
+    const songs = R.fileSongs(buf, R.fileKind(bytes, name));
+    if (songs && songs.count > 1) {           // a file of several songs: one is picked
+      const n = await pickSong(name, songs.count, songs.start, songs.titles);
+      if (!n) { status(`Did not open ${name}.`); return; }
+      input.song = n;
     }
-    const s = kind === 'midi' ? R.readMidi(buf, Object.assign({ bank: bank() }, opts)) : kind === 'mod' ? R.readMod(buf, opts)
-      : kind === 'sid' ? R.readSid(buf, opts) : kind === 'vgm' ? R.readVgm(buf, opts) : kind === 'nsf' ? R.readNsf(buf, opts) : kind === 'gbs' ? R.readGbs(buf, opts) : kind === 'pt3' ? R.readPt3(buf, opts) : kind === 'ym' ? R.readYm(buf, opts) : kind === 'spc' ? R.readSpc(buf, opts) : kind === 'tracked' ? R.readTracked(buf, opts) : R.readSong(buf, opts);
-    const stem = name.replace(/\.[^.]+$/, '');
-    if (mod && !s.name) s.name = stem;
-    setSong(s, mod ? stem + '.rsng' : name, mod ? null : handle);
-    if (mod) dirty = true;
-    status(`Opened ${name}. ${(s.notes || []).join(' ')}`);
-    if (s.lost && s.lost.length) showLost(name, s.lost);
+    const r = await api.openSong(input);
+    if (!r.imported) fileHandle = handle || null;
+    status(`Opened ${name}. ${r.notes.join(' ')}`);
+    if (r.lost.length) showLost(name, r.lost);
   } catch (e) { status(`Cannot open ${name}: ${e.message}`, true); }
 }
 // A file of several songs (an NES tune, Game Boy music, ...): which one, 1-based, picked in a dialog; null if cancelled.
@@ -1105,7 +1090,7 @@ function showLost(name, lines) {
 }
 $('l-ok').onclick = () => $('lost').close();
 async function openFile() {
-  if (dirty && !confirm('Discard the unsaved changes?')) return;
+  if (S.dirty && !confirm('Discard the unsaved changes?')) return;
   if (window.showOpenFilePicker) {
     try {
       const [h] = await showOpenFilePicker({ types: [{ description: 'Minoarc song, module (MOD, S3M, XM, IT), MIDI file, SID tune, VGM log, NES tune (NSF), Game Boy music (GBS), YM file, PT3 module or SNES SPC', accept: { 'application/octet-stream': ['.rsng', '.mod', '.s3m', '.xm', '.it', '.mid', '.midi', '.sid', '.vgm', '.vgz', '.nsf', '.nsfe', '.gbs', '.ym', '.pt3', '.spc'] } }] });
@@ -1115,9 +1100,11 @@ async function openFile() {
   }
   $('file').click();
 }
-async function save(as) {
-  let bytes;
-  try { bytes = R.writeSong(song); } catch (e) { status('Cannot write the song: ' + e.message, true); return; }
+// The API's saveSong writes through this (the host's save): to the file
+// opened, else to one picked, else as a download.
+async function pageSave(bytes, { fileName }) {
+  const as = saveAsNext;
+  saveAsNext = false;
   const name = (song.name || 'song').replace(/[^\w\- ]+/g, '').trim().replace(/ +/g, '_') + '.rsng';
   try {
     if (!as && fileHandle && fileHandle.createWritable) {
@@ -1125,21 +1112,21 @@ async function save(as) {
     } else if (window.showSaveFilePicker) {
       fileHandle = await showSaveFilePicker({ suggestedName: fileHandle ? fileName : name,
         types: [{ description: 'Minoarc song', accept: { 'application/octet-stream': ['.rsng'] } }] });
-      fileName = fileHandle.name;
       const w = await fileHandle.createWritable(); await w.write(bytes); await w.close();
     } else {
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes])), download: as ? name : fileName });
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
-    dirty = false;
-    status(`Saved ${fileHandle ? fileHandle.name : name} (${bytes.length} bytes).`);
-  } catch (e) { if (e.name !== 'AbortError') status('Cannot save: ' + e.message, true); }
+  } catch (e) { if (e.name === 'AbortError') return { cancelled: true }; throw new Error('Cannot save: ' + e.message); }
+  status(`Saved ${fileHandle ? fileHandle.name : as ? name : fileName} (${bytes.length} bytes).`);
+  return { fileName: fileHandle ? fileHandle.name : as ? name : fileName };
 }
+function save(as) { saveAsNext = as; edit('saveSong', {}); }
 
 // ---------------------------------------------------------------- wiring
 for (let o = 0; o <= 8; o++) $('octave').insertAdjacentHTML('beforeend', `<option${o === 4 ? ' selected' : ''}>${o}</option>`);
 $('i-preset').innerHTML = R.defaultInstruments().map((x, i) => `<option value="${i}">${x.name}</option>`).join('');
-$('new').onclick = () => { if (!dirty || confirm('Discard the unsaved changes?')) { setSong(R.newSong(4), 'song.rsng'); status('A new song.'); } };
+$('new').onclick = async () => { if ((!S.dirty || confirm('Discard the unsaved changes?')) && await edit('newSong', { channels: 4 })) status('A new song.'); };
 $('open').onclick = openFile;
 $('file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openBuffer(await f.arrayBuffer(), f.name); };
 $('save').onclick = () => save(false);
@@ -1151,69 +1138,46 @@ document.addEventListener('dragover', (e) => e.preventDefault());
 document.addEventListener('drop', async (e) => {
   e.preventDefault();
   const f = e.dataTransfer.files[0];
-  if (f && (!dirty || confirm('Discard the unsaved changes?'))) openBuffer(await f.arrayBuffer(), f.name);
+  if (f && (!S.dirty || confirm('Discard the unsaved changes?'))) openBuffer(await f.arrayBuffer(), f.name);
 });
-window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
-const num = (id, f) => { $(id).onchange = (e) => { f(+e.target.value); changed(); renderAll(); }; };
-$('s-name').oninput = (e) => { song.name = e.target.value; changed(); };
-$('s-auth').oninput = (e) => { song.auth = e.target.value; changed(); };
-$('s-licn').oninput = (e) => { song.licn = e.target.value; changed(); };
-$('s-date').onchange = (e) => { song.date = e.target.value.trim(); changed(); };
-num('s-bpm', (v) => { song.bpm = Math.max(1, Math.min(65535, v | 0)); playOn(); });
-num('s-tpb', (v) => { song.tpb = Math.max(1, Math.min(255, v | 0)); playOn(); });
-num('s-tpr', (v) => { song.ticksPerRow = Math.max(1, Math.min(255, v | 0)); playOn(); });
-num('s-rpb', (v) => { song.rowsPerBeat = Math.max(1, Math.min(64, v | 0)); });
-num('s-ch', (v) => { R.setChannels(song, v); cur.ch = Math.min(cur.ch, song.channels - 1); });
-num('p-rows', (v) => { snapshot(); R.setRows(pattern(), v); cur.row = Math.min(cur.row, pattern().rows - 1); });
-$('p-name').oninput = (e) => { pattern().name = e.target.value; changed(); renderOrder(); };
+// the song's fields, each through setSongInfo (typing in one field is one undo step)
+const info = (id, key, ev = 'oninput', f = (v) => v) => { $(id)[ev] = (e) => edit('setSongInfo', { [key]: f(e.target.value) }); };
+info('s-name', 'name'); info('s-auth', 'author'); info('s-licn', 'licence'); info('s-date', 'date', 'onchange', (v) => v.trim());
+const timing = (id, key, max, then) => {
+  $(id).onchange = async (e) => { if (await edit('setSongInfo', { [key]: Math.max(1, Math.min(max, +e.target.value | 0)) }) && then) then(); else renderSong(); };
+};
+timing('s-bpm', 'bpm', 65535, playOn); timing('s-tpb', 'ticksPerBeat', 255, playOn); timing('s-tpr', 'ticksPerRow', 255, playOn);
+timing('s-rpb', 'rowsPerBeat', 64); timing('s-ch', 'channels', 16);
+$('p-rows').onchange = (e) => edit('setPattern', { pattern: song.order[cur.order], rows: Math.max(1, Math.min(256, +e.target.value | 0)) });
+$('p-name').oninput = (e) => edit('setPattern', { pattern: song.order[cur.order], name: e.target.value });
 
+// the order list: the new list worked out here, written by setOrder
+const newOrder = async (order, loop, at) => { if (await edit('setOrder', { order, loop })) setOrder(at); };
 $('order').onclick = (e) => { const li = e.target.closest('li'); if (li) setOrder(+li.dataset.k); };
-$('o-ins').onclick = () => { song.order.splice(cur.order + 1, 0, song.order[cur.order]); if (song.loop > cur.order) song.loop++; changed(); setOrder(cur.order + 1); };
+$('o-ins').onclick = () => {
+  const o = song.order.slice(); o.splice(cur.order + 1, 0, o[cur.order]);
+  newOrder(o, song.loop > cur.order ? song.loop + 1 : song.loop, cur.order + 1);
+};
 $('o-del').onclick = () => {
   if (song.order.length < 2) return;
-  song.order.splice(cur.order, 1);
-  if (song.loop > cur.order || song.loop >= song.order.length) song.loop = Math.max(-1, song.loop - 1);
-  changed(); setOrder(Math.min(cur.order, song.order.length - 1));
+  const o = song.order.slice(); o.splice(cur.order, 1);
+  newOrder(o, song.loop > cur.order || song.loop >= o.length ? Math.max(-1, song.loop - 1) : song.loop, Math.min(cur.order, o.length - 1));
 };
-$('o-dec').onclick = () => { song.order[cur.order] = Math.max(0, song.order[cur.order] - 1); changed(); setOrder(cur.order); };
-$('o-inc').onclick = () => { song.order[cur.order] = Math.min(song.patterns.length - 1, song.order[cur.order] + 1); changed(); setOrder(cur.order); };
-$('o-loop').onclick = () => { song.loop = cur.order; changed(); renderOrder(); };
-$('o-noloop').onclick = () => { song.loop = -1; changed(); renderOrder(); };
-$('p-new').onclick = () => {
-  song.patterns.push(R.newPattern(pattern().rows, song.channels));
-  song.order.splice(cur.order + 1, 0, song.patterns.length - 1);
-  if (song.loop > cur.order) song.loop++;
-  changed(); setOrder(cur.order + 1);
-};
-$('p-clone').onclick = () => {
-  const p = pattern();
-  song.patterns.push({ name: p.name ? p.name + ' copy' : '', rows: p.rows, cells: clone(p.cells) });
-  song.order.splice(cur.order + 1, 0, song.patterns.length - 1);
-  if (song.loop > cur.order) song.loop++;
-  changed(); setOrder(cur.order + 1);
-};
+const shift = (d) => { const o = song.order.slice(); o[cur.order] = Math.max(0, Math.min(song.patterns.length - 1, o[cur.order] + d)); newOrder(o, song.loop, cur.order); };
+$('o-dec').onclick = () => shift(-1);
+$('o-inc').onclick = () => shift(1);
+$('o-loop').onclick = () => edit('setOrder', { loop: cur.order });
+$('o-noloop').onclick = () => edit('setOrder', { loop: -1 });
+$('p-new').onclick = async () => { if (await edit('addPattern', { rows: pattern().rows, orderPosition: cur.order + 1 })) setOrder(cur.order + 1); };
+$('p-clone').onclick = async () => { if (await edit('addPattern', { copyOf: song.order[cur.order], orderPosition: cur.order + 1 })) setOrder(cur.order + 1); };
 
 $('insts').onclick = (e) => { const li = e.target.closest('li[data-k]'); if (li) { cur.inst = +li.dataset.k; renderInstruments(); renderCellInfo(); } };
-$('i-add').onclick = () => {
-  if (song.instruments.length >= 256) return status('A song has 256 instruments at most.', true);
-  const p = R.defaultInstruments()[+$('i-preset').value];
-  song.instruments.push({ name: p.name, bytes: p.bytes });
-  cur.inst = song.instruments.length - 1; changed(true); renderInstruments();
-};
-$('i-dup').onclick = () => {
-  const ins = song.instruments[cur.inst];
-  if (!ins || song.instruments.length >= 256) return;
-  song.instruments.push({ name: ins.name + ' copy', bytes: ins.bytes.slice() });
-  cur.inst = song.instruments.length - 1; changed(true); renderInstruments();
-};
-$('i-name').oninput = (e) => {
-  const ins = song.instruments[cur.inst];
-  if (!ins) return;
-  ins.name = e.target.value; changed();
-  const li = $('insts').querySelector(`li[data-k="${cur.inst}"]`);
-  if (li) li.textContent = `${R.hex2(cur.inst)} ${ins.name}`;
-};
+const addInstrument = async (input) => { const r = await edit('addInstrument', input); if (r) { cur.inst = r.instrument; renderInstruments(); renderCellInfo(); } };
+$('i-add').onclick = () => addInstrument({ preset: R.defaultInstruments()[+$('i-preset').value].name });
+$('i-dup').onclick = () => { if (song.instruments[cur.inst]) addInstrument({ copyOf: cur.inst }); };
+$('i-name').oninput = (e) => { if (song.instruments[cur.inst]) edit('setInstrument', { instrument: cur.inst, name: e.target.value }); };
 $('i-try').onmousedown = () => preview((+$('octave').value + 1) * 12, 'mouse');
 $('i-try').onmouseup = $('i-try').onmouseleave = () => release('mouse');
 $('optabs').onclick = (e) => { const b = e.target.closest('button'); if (b) { cur.op = +b.dataset.o; renderInstruments(); } };
@@ -1243,8 +1207,8 @@ document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.code === 'KeyZ') {
     e.preventDefault();
-    const u = undo.pop();
-    if (u) { song.patterns[u.pi].cells = u.cells; song.patterns[u.pi].rows = u.rows; changed(); renderAll(); }
+    if (!S.undo.length) return status('There is nothing to undo.');
+    edit('undo', {}).then((r) => r && status(`Undid: ${r.undone}.`));
     return;
   }
   if (mod && e.code === 'KeyC') {
@@ -1254,14 +1218,18 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (mod && e.code === 'KeyV' && clip) {
-    e.preventDefault(); snapshot();
-    const p = pattern();
+    e.preventDefault();
+    const p = pattern(), cells = [];
     const chans = clip.all ? clip.cells.map((col, i) => [i, col]) : [[cur.ch, clip.cells[0]]];
     for (const [ch, col] of chans) {
       if (ch >= song.channels) continue;
-      for (let r = 0; r < col.length && (clip.all ? r : cur.row + r) < p.rows; r++) p.cells[ch][clip.all ? r : cur.row + r] = clone(col[r]);
+      for (let r = 0; r < col.length && (clip.all ? r : cur.row + r) < p.rows; r++) {
+        const row = clip.all ? r : cur.row + r;
+        cells.push(Object.assign(R.cellToJson(col[r], row, ch), { clear: true }));
+      }
     }
-    changed(); renderAll(); return;
+    if (cells.length) setCells(cells);
+    return;
   }
   if (mod) return;
   if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); setOrder(cur.order + (e.key === 'ArrowUp' ? -1 : 1)); return; }
@@ -1302,6 +1270,35 @@ document.addEventListener('click', (e) => {
   if (b && !b.closest('dialog')) setTimeout(() => { b.blur(); $('gridwrap').focus(); }, 0);
 });
 
+// ---------------------------------------------------------------- the API (document.minoarc.tracker) and WebMCP
+// The page's own tools beside the API's: playing needs the page's engine.
+const PAGE_TOOLS = [
+  {
+    name: 'play', title: 'Play', readOnly: true,
+    description: 'Play the song in the page from an order position (mode song), or one position on repeat (mode pattern). A browser starts sound only after the person has clicked or pressed a key on the page.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {
+      mode: { type: 'string', enum: ['song', 'pattern'], description: 'song (default) or pattern' },
+      orderPosition: { type: 'integer', minimum: 0, maximum: 255, description: 'Order position (default the cursor\'s)' },
+      row: { type: 'integer', minimum: 0, maximum: 255, description: 'Row to start at (default 0)' } } },
+    run: async (ctx, { mode = 'song', orderPosition = cur.order, row = 0 }) => {
+      if (orderPosition >= song.order.length) throw new Error(`Order position ${orderPosition} is past the end of the order list (${song.order.length} positions).`);
+      if (row >= song.patterns[song.order[orderPosition]].rows) throw new Error(`Row ${row} is past the end of the pattern.`);
+      if (!(await play(mode, orderPosition, row))) throw new Error('The browser did not start the sound: click the page, then try again.');
+      return { playing: mode, orderPosition, row };
+    },
+  },
+  {
+    name: 'stop', title: 'Stop', readOnly: true, description: 'Stop playing.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+    run: () => { stop(); return { stopped: true }; },
+  },
+];
+const api = R.buildApi({ session: S, bank, save: pageSave, changed: songChanged, tools: PAGE_TOOLS });
+document.minoarc ??= {};               // shared with the other Minoarc pages: made only when missing, never replaced
+document.minoarc.tracker = api;
+api.webmcp = R.registerWebMcp(api, { window, document, navigator });
+
+R.chase(song, chased);
 renderAll();
 $('gridwrap').focus();
 </script>
