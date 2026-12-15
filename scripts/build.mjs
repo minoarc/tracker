@@ -31,11 +31,11 @@ export function bundle() {
     const text = fs.readFileSync(path.join(SRC, name + '.js'), 'utf8');
     for (const line of text.split('\n'))
       if (/^\s*(import|export)\b/.test(line) && !/^import \{[^}]*\} from '\.\/[\w-]+\.js';$/.test(line) &&
-          !/^export (function|const|let|class) /.test(line) && line !== 'export default RSNG;')
+          !/^export (async function|function|const|let|class) /.test(line) && line !== 'export default RSNG;')
         throw new Error(`src/${name}.js: "${line.trim()}" is not a form scripts/build.mjs can join`);
     const body = text.split('\n')
       .filter((l) => !/^import \{[^}]*\} from '\.\/[\w-]+\.js';$/.test(l) && l !== 'export default RSNG;')
-      .map((l) => l.replace(/^export (function|const|let|class) /, '$1 '))
+      .map((l) => l.replace(/^export (async function|function|const|let|class) /, '$1 '))
       .join('\n');
     return `// ---- src/${name}.js\n${body}`;
   });
