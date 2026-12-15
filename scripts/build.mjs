@@ -60,6 +60,7 @@ function main() {
     ['/*WORKLET_SRC*/""', JSON.stringify(fs.readFileSync(path.join(ROOT, 'page', 'player-worklet.js'), 'utf8'))],
     ['/*WASM_B64*/""', JSON.stringify(fs.readFileSync(wasm).toString('base64'))],
     ['/*RSNG_JS*/', bundle()],
+    ['/*MINOARC_STORE*/', fs.readFileSync(path.join(ROOT, 'page', 'minoarc-store.js'), 'utf8')],
     ['/*BANK_B64*/""', JSON.stringify(fs.readFileSync(BANK).toString('base64'))]]);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'index.html'), html);

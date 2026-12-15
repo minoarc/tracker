@@ -40,6 +40,19 @@
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled { opacity: .45; cursor: default; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button.add { border-color: var(--ok); color: var(--ok); }
+  button.edit { border-color: var(--inst); color: var(--inst); }
+  button.del { border-color: var(--warn); color: var(--warn); }
+  button.add.primary { background: var(--ok); color: var(--accent-text); }
+  button.del.primary { background: var(--warn); color: var(--accent-text); }
+  button.edit.primary { background: var(--inst); color: var(--accent-text); }
+  h2.songhead { display: flex; align-items: center; gap: 6px; }
+  h2.songhead select { flex: 1; min-width: 0; text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+  h2.songhead button { padding: 2px 7px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+  .projname { color: var(--dim); font-size: 12px; margin: 0 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .projname:empty { display: none; }
+  .projname + h2 { margin-top: 0; }
+  .projname b { color: var(--text); font-weight: 600; }
   input, select { padding: 3px 6px; }
   input[type=number] { width: 64px; }
   label.inline { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); font-size: 13px; }
@@ -160,7 +173,8 @@
 
 <div class="main">
   <aside class="left">
-    <h2>Song</h2>
+    <div id="projname" class="projname" title="The project these songs are kept in, in this browser"></div>
+    <h2 class="songhead">Song <select id="songsel" title="The songs in this project: pick one to work on it, or make a new one"></select><button id="songdel" class="del" title="Delete this song from the project">Delete</button></h2>
     <div class="form">
       <label for="s-name">Name</label><input id="s-name" maxlength="64">
       <label for="s-auth">Author</label><input id="s-auth">
@@ -266,6 +280,35 @@
   </div>
 </dialog>
 
+<dialog id="newproj">
+  <h3>New project</h3>
+  <p class="sub" id="np-what">A project keeps your songs in this browser, so they are still here when you come back. Give it a name.</p>
+  <form method="dialog" id="np-form">
+    <input id="np-name" maxlength="80" placeholder="My project" style="width:100%" autocomplete="off">
+    <div class="row" style="justify-content:flex-end; margin-top:12px">
+      <button type="submit" id="np-ok" class="add primary">Create project</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="songdelete">
+  <h3>Delete this song?</h3>
+  <p class="sub" id="sd-what"></p>
+  <div class="row" style="justify-content:flex-end; margin-top:12px">
+    <button type="button" id="sd-cancel">Cancel</button>
+    <button type="button" id="sd-ok" class="del primary">Delete</button>
+  </div>
+</dialog>
+
+<dialog id="elsewhere">
+  <h3>Changed in another tab</h3>
+  <p class="sub">This song was changed in another tab or window. Load that version, or keep this one and save it over the other.</p>
+  <div class="row" style="justify-content:flex-end; margin-top:12px">
+    <button type="button" id="ew-keep">Keep this one</button>
+    <button type="button" id="ew-load" class="edit primary">Load the other</button>
+  </div>
+</dialog>
+
 <dialog id="help">
   <button type="button" class="x" id="h-x" title="Close (Escape)" aria-label="Close">×</button>
   <h3>Help</h3>
@@ -278,6 +321,9 @@
 
 <script>
 /*RSNG_JS*/
+</script>
+<script>
+/*MINOARC_STORE*/
 </script>
 <script>
 const WORKLET_SRC = /*WORKLET_SRC*/"";
@@ -302,6 +348,11 @@ const S = R.apiSession();
 let song = S.song;
 const cur = { order: 0, row: 0, ch: 0, col: 0, inst: 0, op: 1 };
 let instDirty = true, fileHandle = null, clip = null, saveAsNext = false;
+// The project and song kept in this browser (the shared store, docs/projects.md):
+// project { id, name }; file: the song's record in the store, without its bytes;
+// known: the song's file name, unsaved mark and file handle as of the last change.
+const M = MinoarcStore;
+let project = null, file = null, known = null, loadingFile = false, elsewhere = false;
 let playing = null;          // { mode, start, rows: [[orderIndex, rows]...], loopRow }
 let playRow = -1, playOrder = -1;
 
@@ -435,6 +486,10 @@ const setCells = (cells) => edit('setCells', { pattern: song.order[cur.order], c
 function songChanged() {
   if (S.song !== song) {
     stop();
+    if (!loadingFile && project) {           // a new or opened song: kept as a new song of the project
+      if (file) keepNow(song, known);
+      file = { id: M.newId(), created: Date.now() };
+    }
     song = S.song; fileHandle = null;
     Object.assign(cur, { order: 0, row: 0, ch: 0, col: 0, inst: 0 });
     chased = {}; R.chase(song, chased);     // every position's start, worked out now
@@ -444,8 +499,9 @@ function songChanged() {
   cur.ch = Math.min(cur.ch, song.channels - 1);
   cur.inst = Math.max(0, Math.min(cur.inst, song.instruments.length - 1));
   instDirty = true;
-  document.title = `${song.name || S.fileName} · Minoarc tracker`;
+  document.title = `${song.name || S.fileName}${project ? ' · ' + project.name : ''} · Minoarc tracker`;
   renderAll();
+  if (!loadingFile) { known = { fileName: S.fileName, dirty: S.dirty, handle: fileHandle }; keepSoon(); }
 }
 // A change the API has no tool for (a sample from a sound file, a copy of a
 // sample): one undo step all the same, then the same redraw.
@@ -1107,7 +1163,6 @@ function showLost(name, lines) {
 }
 $('l-ok').onclick = () => $('lost').close();
 async function openFile() {
-  if (S.dirty && !confirm('Discard the unsaved changes?')) return;
   if (window.showOpenFilePicker) {
     try {
       const [h] = await showOpenFilePicker({ types: [{ description: 'Minoarc song, module (MOD, S3M, XM, IT), MIDI file, SID tune, VGM log, NES tune (NSF), Game Boy music (GBS), YM file, PT3 module or SNES SPC', accept: { 'application/octet-stream': ['.rsng', '.mod', '.s3m', '.xm', '.it', '.mid', '.midi', '.sid', '.vgm', '.vgz', '.nsf', '.nsfe', '.gbs', '.ym', '.pt3', '.spc'] } }] });
@@ -1143,7 +1198,7 @@ function save(as) { saveAsNext = as; edit('saveSong', {}); }
 // ---------------------------------------------------------------- wiring
 for (let o = 0; o <= 8; o++) $('octave').insertAdjacentHTML('beforeend', `<option${o === 4 ? ' selected' : ''}>${o}</option>`);
 $('i-preset').innerHTML = R.defaultInstruments().map((x, i) => `<option value="${i}">${x.name}</option>`).join('');
-$('new').onclick = async () => { if ((!S.dirty || confirm('Discard the unsaved changes?')) && await edit('newSong', { channels: 4 })) status('A new song.'); };
+$('new').onclick = async () => { if (await edit('newSong', { channels: 4 })) status(project ? `A new song in ${project.name}.` : 'A new song.'); };
 $('open').onclick = openFile;
 $('file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openBuffer(await f.arrayBuffer(), f.name); };
 $('save').onclick = () => save(false);
@@ -1155,9 +1210,8 @@ document.addEventListener('dragover', (e) => e.preventDefault());
 document.addEventListener('drop', async (e) => {
   e.preventDefault();
   const f = e.dataTransfer.files[0];
-  if (f && (!S.dirty || confirm('Discard the unsaved changes?'))) openBuffer(await f.arrayBuffer(), f.name);
+  if (f) openBuffer(await f.arrayBuffer(), f.name);
 });
-window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
 // the song's fields, each through setSongInfo (typing in one field is one undo step)
 const info = (id, key, ev = 'oninput', f = (v) => v) => { $(id)[ev] = (e) => edit('setSongInfo', { [key]: f(e.target.value) }); };
@@ -1214,7 +1268,7 @@ $('gridwrap').addEventListener('mousedown', (e) => {
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
-  if ($('extras').open || $('help').open || $('sg').open) return;   // the popup has the keys
+  if (document.querySelector('dialog[open]')) return;   // the popup has the keys
   if (e.key === 'F1') { e.preventDefault(); return openHelp(); }
   if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); return openExtras(); }
   if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) {
@@ -1287,6 +1341,161 @@ document.addEventListener('click', (e) => {
   if (b && !b.closest('dialog')) setTimeout(() => { b.blur(); $('gridwrap').focus(); }, 0);
 });
 
+// ---------------------------------------------------------------- projects
+// Songs are kept in the browser, in a project of the shared store that the
+// Minoarc studio uses too. The address holds both, ?project=…&song=…, so a
+// reload, a bookmark or a second tab lands on the same song.
+function setAddress() {
+  if (!project || !file) return;
+  const q = new URLSearchParams(location.search);
+  q.set('project', project.id); q.set('song', file.id);
+  const url = '?' + q.toString() + location.hash;
+  if (url !== location.search + location.hash) history.replaceState(null, '', url);
+}
+const viewNow = () => ({ cursor: { order: cur.order, row: cur.row, ch: cur.ch, col: cur.col, inst: cur.inst, op: cur.op }, octave: $('octave').value, step: $('step').value });
+// A song's record: the .rsng bytes as saved to disk, with the page's own view.
+const songRecord = (s, k) => ({ id: file.id, project: project.id, kind: 'song', name: s.name || 'Untitled song', fileName: k.fileName || 'song.rsng',
+  bytes: R.writeSong(s), dirty: !!k.dirty, view: viewNow(), handle: k.handle || null, created: file.created });
+const fileInfo = (rec) => ({ id: rec.id, created: rec.created, name: rec.name });
+let keepTimer = 0, keepFailed = false;
+function keepSoon() { if (!project || !file) return; clearTimeout(keepTimer); keepTimer = setTimeout(() => keepNow(), 400); }
+// Writes the song (or an older song, when one is replaced) to the store now.
+async function keepNow(s = song, k = known) {
+  if (s === song) { clearTimeout(keepTimer); keepTimer = 0; }
+  if (!project || !file || !k || (elsewhere && s === song)) return;
+  const id = file.id;
+  try {
+    const rec = await M.putFile(songRecord(s, k));
+    if (file && file.id === id) { file = fileInfo(rec); setAddress(); }
+    keepFailed = false;
+    renderSongList();
+  } catch (e) {
+    if (!keepFailed) status(`Cannot keep the song in this browser: ${e.message}. Save it to disk.`, true);
+    keepFailed = true;
+  }
+}
+// A song of the project into the editor, with its cursor; a fresh undo.
+async function loadFile(id) {
+  const rec = await M.getFile(id);
+  if (!rec || rec.project !== project.id || rec.kind !== 'song') throw new Error(`There is no song ${id} in ${project.name}.`);
+  if (file && keepTimer) await keepNow();
+  loadingFile = true;
+  try {
+    await api.openSong({ name: rec.fileName || 'song.rsng', data: R.toBase64(rec.bytes) });
+    S.dirty = !!rec.dirty;
+    file = fileInfo(rec); elsewhere = false;
+    const v = rec.view || {};
+    if (v.cursor) Object.assign(cur, v.cursor);
+    if (v.octave) $('octave').value = v.octave;
+    if (v.step !== undefined) $('step').value = v.step;
+    songChanged();
+    fileHandle = rec.handle || null;
+  } finally { loadingFile = false; }
+  known = { fileName: S.fileName, dirty: S.dirty, handle: fileHandle };
+  setAddress();
+  renderSongList();
+  return rec;
+}
+async function renderSongList() {
+  if (!project) return;
+  const songs = (await M.listFiles(project.id, 'song')).sort((a, b) => a.created - b.created);
+  const opt = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });
+  $('songsel').replaceChildren(...songs.map((f) => opt(f.id, (f.name || 'Untitled song') + (f.dirty ? ' •' : ''))), opt('new', '+ New song'));
+  if (file) $('songsel').value = file.id;
+  $('songsel').title = `The songs in ${project.name} (• changed since saved to disk): pick one to work on it, or make a new one`;
+}
+function showProject() {
+  $('projname').innerHTML = `Project <b>${escapeHtml(project.name)}</b>`;
+  document.title = `${song.name || S.fileName} · ${project.name} · Minoarc tracker`;
+}
+// The project's name, asked in a dialog that only Create closes.
+function askNewProject(unknown) {
+  $('np-what').textContent = (unknown ? `There is no project ${unknown} in this browser. ` : '') +
+    'A project keeps your songs in this browser, so they are still here when you come back. Give it a name.';
+  return new Promise((resolve) => {
+    const d = $('newproj');
+    let made = null;
+    d.oncancel = (e) => e.preventDefault();
+    d.onclose = () => { if (made) resolve(made); else d.showModal(); };   // a browser may close it on Escape all the same
+    $('np-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try { made = await M.newProject($('np-name').value.trim() || 'My project'); d.close(); }
+      catch (err) { $('np-what').textContent = `Cannot make the project: ${err.message}`; }
+    };
+    $('np-name').value = '';
+    d.showModal(); $('np-name').focus();
+  });
+}
+async function startProjects() {
+  try {
+    await M.open(() => status('A newer Minoarc page changed the project store: reload this page.', true));
+    M.persist();
+    const q = new URLSearchParams(location.search), want = q.get('project');
+    let p = want ? await M.getProject(want) : null;
+    if (!p) p = await askNewProject(want);
+    project = { id: p.id, name: p.name };
+    showProject();
+    const songs = await M.listFiles(project.id, 'song'), id = q.get('song');
+    const rec = (id && songs.find((f) => f.id === id)) || songs[0];
+    if (id && !songs.some((f) => f.id === id)) status(`There is no song ${id} in ${project.name}; opened ${rec ? 'its newest song' : 'a new song'}.`, true);
+    if (rec) await loadFile(rec.id);
+    else { file = { id: M.newId(), created: Date.now() }; known = { fileName: S.fileName, dirty: S.dirty, handle: fileHandle }; await keepNow(); }
+    M.listen(fromOtherTab);
+  } catch (e) { status(`Songs cannot be kept in this browser (${e.message}): save them to disk.`, true); }
+}
+async function fromOtherTab(m) {
+  if (!project || m.project !== project.id) return;
+  if (m.type === 'project-deleted') {
+    status(`${project.name} was deleted in another tab. Save this song to disk to keep it.`, true);
+    project = null; file = null;
+    $('projname').textContent = 'No project';
+    $('songsel').replaceChildren();
+    return;
+  }
+  if (m.type === 'project-changed') { const p = await M.getProject(project.id); if (p) { project.name = p.name; showProject(); } }
+  if (file && m.file === file.id) {
+    if (m.type === 'file-deleted') { status('This song was deleted in another tab. Save it to disk to keep it, or it is kept again at your next change.', true); }
+    else if (m.type === 'file-changed' && !elsewhere) {
+      const rec = await M.getFile(file.id), mine = R.writeSong(song);   // only the cursor moved there: nothing to warn of
+      if (rec && (rec.bytes.length !== mine.length || rec.bytes.some((b, i) => b !== mine[i]))) { elsewhere = true; clearTimeout(keepTimer); $('elsewhere').showModal(); }
+    }
+  }
+  renderSongList();
+}
+$('ew-load').onclick = async () => { $('elsewhere').close(); elsewhere = false; try { await loadFile(file.id); status('Loaded the version from the other tab.'); } catch (e) { status(e.message, true); } };
+$('ew-keep').onclick = () => { $('elsewhere').close(); elsewhere = false; keepNow(); status('Kept this version.'); };
+$('elsewhere').oncancel = (e) => e.preventDefault();
+$('songsel').onchange = async (e) => {
+  const v = e.target.value;
+  e.target.blur();
+  if (v === 'new') { if (await edit('newSong', { channels: 4 })) status(`A new song in ${project.name}.`); else renderSongList(); }
+  else try { const r = await loadFile(v); status(`Opened ${r.name}.`); } catch (err) { status(err.message, true); renderSongList(); }
+  $('gridwrap').focus();
+};
+$('songdel').onclick = () => {
+  if (!project || !file) return;
+  $('sd-what').textContent = `${song.name || 'This song'} is removed from ${project.name} in this browser. ${S.dirty ? 'It has changes not saved to disk. ' : ''}This cannot be undone.`;
+  $('songdelete').showModal();
+};
+$('sd-cancel').onclick = () => $('songdelete').close();
+$('sd-ok').onclick = async () => {
+  $('songdelete').close();
+  const gone = file, name = song.name || 'The song';
+  clearTimeout(keepTimer);
+  file = null;
+  try {
+    await M.deleteFile(gone.id);
+    const songs = await M.listFiles(project.id, 'song');
+    if (songs.length) await loadFile(songs[0].id);
+    else await edit('newSong', { channels: 4 });
+    status(`Deleted ${name}.`);
+  } catch (e) { status(e.message, true); }
+};
+$('songdelete').addEventListener('close', () => $('gridwrap').focus());
+// The cursor and anything not yet written, kept when the page goes away or out of sight.
+window.addEventListener('pagehide', () => keepNow());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepNow(); });
+
 // ---------------------------------------------------------------- the API (document.minoarc.tracker) and WebMCP
 // The page's own tools beside the API's: playing needs the page's engine.
 const PAGE_TOOLS = [
@@ -1308,6 +1517,26 @@ const PAGE_TOOLS = [
     name: 'stop', title: 'Stop', readOnly: true, description: 'Stop playing.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
     run: () => { stop(); return { stopped: true }; },
+  },
+  {
+    name: 'listFiles', title: 'List the songs in the project', readOnly: true,
+    description: 'The songs kept in this browser in the open project, oldest first: id, name, file name, whether changed since last saved to disk, and which one is open. newSong and openSong add a song to the project; switchFile opens another.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+    run: async () => ({
+      project: project && { id: project.id, name: project.name },
+      files: project ? (await M.listFiles(project.id, 'song')).sort((a, b) => a.created - b.created).map((f) => ({
+        id: f.id, name: f.name, fileName: f.fileName, dirty: !!f.dirty, updated: new Date(f.updated).toISOString(), open: !!file && f.id === file.id })) : [],
+    }),
+  },
+  {
+    name: 'switchFile', title: 'Work on another song', readOnly: true,
+    description: 'Open another song of the project (an id from listFiles), where it was left; the song open now is kept first. The undo history starts afresh.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', maxLength: 32, description: 'The song\'s id, from listFiles' } } },
+    run: async (ctx, { id }) => {
+      if (!project) throw new Error('No project is open.');
+      const r = await loadFile(id);
+      return { id: r.id, name: r.name };
+    },
   },
   {
     name: 'showSpectrogram', title: 'Show a spectrogram', readOnly: true,
@@ -1356,7 +1585,7 @@ api.webmcp = R.registerWebMcp(api, { window, document, navigator });
 
 R.chase(song, chased);
 renderAll();
-$('gridwrap').focus();
+startProjects().then(() => $('gridwrap').focus());
 </script>
 </body>
 </html>
