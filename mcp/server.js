@@ -21,6 +21,7 @@ import R from '../src/index.js';
 
 const HERE = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const BANK = path.join(HERE, 'banks', 'dmxopl3', 'DMXOPL3-by-sneakernets-GS.wopl');
+const ENGINE = path.join(HERE, 'engine', 'player.wasm');
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_FILE = 64 * 1024 * 1024;
 const USAGE = 'usage: node mcp/server.js --root <folder>';
@@ -56,9 +57,17 @@ export function rootPath(root, given, { forWrite = false } = {}) {
 }
 
 export function makeHost(root) {
-  let bank = null;
+  let bank = null, engine = null;
+  const write = (bytes, given, what) => {
+    if (!given) throw new Error(`Give path: where to write the ${what}.`);
+    const p = rootPath(root, given, { forWrite: true });
+    fs.writeFileSync(p, bytes);
+    return { fileName: path.basename(p), path: path.relative(root, p) };
+  };
   return {
     bank: () => bank || (bank = R.gmBank(new Uint8Array(fs.readFileSync(BANK)).buffer)),
+    engine: () => engine || (engine = R.soundEngine(fs.readFileSync(ENGINE))),
+    saveAudio: async (bytes, { path: given }) => write(bytes, given, 'sound, ending in .wav'),
     load: async (given) => {
       const p = rootPath(root, given);
       const st = fs.statSync(p);
@@ -66,13 +75,7 @@ export function makeHost(root) {
       if (st.size > MAX_FILE) throw new Error(`${given} is larger than ${MAX_FILE >> 20} MB.`);
       return new Uint8Array(fs.readFileSync(p));
     },
-    save: async (bytes, { path: given }) => {
-      if (!given) throw new Error('Give path: where to write the song, ending in .rsng.');
-      const p = rootPath(root, given, { forWrite: true });
-      fs.writeFileSync(p, bytes);
-      const rel = path.relative(root, p);
-      return { fileName: path.basename(p), path: rel };
-    },
+    save: async (bytes, { path: given }) => write(bytes, given, 'song, ending in .rsng'),
   };
 }
 
@@ -107,6 +110,10 @@ export function makeServer(root) {
         if (!api.tools.some((t) => t.name === params.name)) return fail(id, -32602, `Unknown tool: ${params.name}`);
         try {
           const out = await api.call(params.name, params.arguments || {});
+          if (typeof out.png === 'string') {          // a picture: as an image the client can look at, the rest as text
+            const { png, ...rest } = out;
+            return reply(id, { content: [{ type: 'image', data: png, mimeType: 'image/png' }, { type: 'text', text: JSON.stringify(rest) }], structuredContent: rest, isError: false });
+          }
           return reply(id, { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out, isError: false });
         } catch (e) {
           return reply(id, { content: [{ type: 'text', text: e.message }], isError: true });

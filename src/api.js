@@ -19,6 +19,8 @@
 //   load(path)         a file's bytes (Uint8Array), for openSong's path
 //   save(bytes, opts)  writes the song: opts { path, fileName }; returns { fileName }
 //   changed(info)      told after every edit: { tool }
+//   engine()           the audio engine (sound.js soundEngine), for the sound tools
+//   saveAudio(bytes, opts)  writes a WAV: opts { path, fileName }; returns { fileName, path }
 //   tools              extra tools of the host (play, stop, …), the same shape
 
 import { CH, COMMAND_NAMES, FILTERS, FX_LETTERS, INST_FIELDS, OP_FIELDS, WAVES, defaultInstruments, getField, noteName, setField } from './format.js';
@@ -33,6 +35,7 @@ import { isPt3, isYm, readPt3, readYm } from './ay.js';
 import { isVgm, readVgm } from './vgm.js';
 import { isNsf, isNsfe, readNsf, readNsfFile } from './nes.js';
 import { isSpc, readSpc } from './snes.js';
+import { SOUND_MAX_SECONDS, measurePlay, renderPlay, spectrogramPng, wavBytes } from './sound.js';
 
 export const API_VERSION = '1.0.0';
 export const UNDO_LIMIT = 200;
@@ -375,6 +378,22 @@ const CELL_SCHEMA = obj({
 }, ['row', 'channel']);
 const OP_SCHEMA = { type: 'object', description: 'Operator fields by name (getReference lists them), and waveNumber for a wavetable or sample operator, smooth for a wavetable' };
 
+// What to play, for the sound tools.
+const PLAY_SCHEMA = {
+  fromPosition: int(0, 255, 'Order position to start at (default 0)'),
+  positions: int(1, 256, 'How many order positions of the play to render (default: to the end of the song, once round)'),
+  seconds: { type: 'number', minimum: 0.05, maximum: SOUND_MAX_SECONDS, description: `At most this many seconds (default and limit ${SOUND_MAX_SECONDS})` },
+  only: { type: 'boolean', description: 'Play only the position at fromPosition, once (as on repeat), not the song on from it' },
+  channels: { type: 'array', minItems: 1, maxItems: 16, items: int(0, 15), description: 'Only these channels sound (the others keep their tempo changes)' },
+};
+async function renderFor(ctx, x) {
+  if (!ctx.host.engine) throw new Error('This host has no audio engine.');
+  const s = sessionOf(ctx).song;
+  if (x.channels) for (const ch of x.channels) if (ch >= s.channels) throw new Error(`channel ${ch} is past the song's ${s.channels} channels.`);
+  return renderPlay(await ctx.host.engine(), s, { from: x.fromPosition || 0, only: !!x.only, positions: x.positions, seconds: x.seconds, channels: x.channels });
+}
+const playJson = (play) => ({ seconds: Math.round(play.frames / play.rate * 1000) / 1000, rate: play.rate, ended: play.ended });
+
 // ---------------------------------------------------------------- the tools
 
 const sessionOf = (ctx) => ctx.session;
@@ -460,6 +479,55 @@ export const API_TOOLS = [
       fileKinds: OPEN_KINDS,
       notes: 'Notes are written C-4 (middle C, MIDI 60), C#4, or as MIDI numbers; "off" is a release. Rows, channels, patterns, instruments and waves count from 0.',
     }),
+  },
+  // -------------------------------------------------------------- the sound
+  {
+    name: 'analyseAudio', title: 'Analyse the sound', readOnly: true,
+    description: 'Render the song with its own audio engine (faster than it plays, no speakers) and measure it: for each window (windowMs) its place in the song (order position, pattern, row), loudness (rmsDb, peakDb, dB below full scale), balance (-1 left … 1 right), main pitch (pitchHz, note, cents off it, clarity 0-1) and brightness (centroidHz); then note starts (time, place, note) and the whole play\'s peak, loudness, clipped frames and silent share. A mix of notes reports their common root as its pitch, so give channels to hear one channel alone. With channelsApart each channel is rendered alone and measured on its own.',
+    inputSchema: obj(Object.assign({}, PLAY_SCHEMA, {
+      windowMs: int(10, 2000, 'Window length in milliseconds (default 100; widened to keep at most 2000 windows)'),
+      channelsApart: { type: 'boolean', description: 'Measure each of channels (or every channel) alone, one result each' },
+    })),
+    run: async (ctx, x) => {
+      const opts = { windowMs: x.windowMs || 100 };
+      if (!x.channelsApart) return measurePlay(await renderFor(ctx, x), opts);
+      const list = x.channels || Array.from({ length: sessionOf(ctx).song.channels }, (_, i) => i);
+      const out = [];
+      for (const ch of list) out.push(Object.assign({ channel: ch }, measurePlay(await renderFor(ctx, Object.assign({}, x, { channels: [ch] })), opts)));
+      return { channels: out };
+    },
+  },
+  {
+    name: 'spectrogram', title: 'Draw a spectrogram', readOnly: true,
+    description: 'Render the song with its own audio engine and draw it as a spectrogram: a PNG (base64 in png) with time left to right, frequency upwards on a log scale (minHz to maxHz), loudness as colour (dark is quiet, then magenta, cyan and white), and a faint dotted line where each order position starts (listed in positions with its x). Harmonics, sweeps, envelopes and timing show in it.',
+    inputSchema: obj(Object.assign({}, PLAY_SCHEMA, {
+      width: int(16, 2000, 'Width in pixels (default 800)'), height: int(32, 1024, 'Height in pixels (default 256)'),
+      minHz: int(10, 10000, 'Lowest frequency (default 40)'), maxHz: int(100, 24000, 'Highest frequency (default 16000)'),
+    })),
+    run: async (ctx, x) => {
+      if ((x.minHz || 40) >= (x.maxHz || 16000)) throw new Error('minHz must be below maxHz.');
+      const play = await renderFor(ctx, x);
+      const sp = spectrogramPng(play, { width: x.width || 800, height: x.height || 256, minHz: x.minHz || 40, maxHz: x.maxHz || 16000 });
+      return Object.assign(playJson(play), sp, { png: toBase64(sp.png) });
+    },
+  },
+  {
+    name: 'renderAudio', title: 'Render to a WAV file', readOnly: true,
+    description: 'Render the song with its own audio engine to a 16-bit stereo WAV file at 48 kHz. With path (the local MCP server) it is written there; in the page it is downloaded; elsewhere a short one (up to 10 seconds) comes back as base64 in data.',
+    inputSchema: obj(Object.assign({}, PLAY_SCHEMA, { path: str('Where to write it (only where the host writes files), ending in .wav') })),
+    run: async (ctx, x) => {
+      if (x.path !== undefined && !/\.wav$/i.test(x.path)) throw new Error('path must end in .wav.');
+      const S = sessionOf(ctx), host = ctx.host;
+      if (!host.saveAudio && x.path !== undefined) throw new Error('This host cannot write files by path: leave path out.');
+      const play = await renderFor(ctx, x), wav = wavBytes(play);
+      const fileName = (S.fileName || 'song.rsng').replace(/\.[^.]+$/, '') + '.wav';
+      if (host.saveAudio) {
+        const r = (await host.saveAudio(wav, { path: x.path === undefined ? null : x.path, fileName })) || {};
+        return Object.assign(playJson(play), { saved: !r.cancelled, fileName: r.fileName || fileName, path: r.path, bytes: wav.length });
+      }
+      if (play.frames > 10 * play.rate) throw new Error('This host returns at most 10 seconds of sound: give seconds or positions.');
+      return Object.assign(playJson(play), { fileName, bytes: wav.length, data: toBase64(wav) });
+    },
   },
   // -------------------------------------------------------------- files
   {

@@ -21,7 +21,7 @@ A Node project with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and its audio thread (`player-worklet.js`) |
-| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`), the emulated SM83 (`sm83.js`), Game Boy GBS files and sound (`gb.js`), LHA archives (`lha.js`), the AY-3-8910 / YM2149 with YM files and PT3 modules (`ay.js`), the emulated SPC700 (`spc700.js`), SNES SPC snapshots (`snes.js`); the API, one table of tools that open, read, edit, undo and save a song (`api.js`), and its WebMCP registration (`webmcp.js`); `index.js` gathers them as one object |
+| `src/` | the song library, ES modules: the chunk container and song commands (`format.js`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`inflate.js`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`), the emulated SM83 (`sm83.js`), Game Boy GBS files and sound (`gb.js`), LHA archives (`lha.js`), the AY-3-8910 / YM2149 with YM files and PT3 modules (`ay.js`), the emulated SPC700 (`spc700.js`), SNES SPC snapshots (`snes.js`); the sound rendered by the engine without speakers, measured, drawn as a spectrogram and written as WAV (`sound.js`), deflate for its PNG (`deflate.js`, from the Minoarc studio); the API, one table of tools that open, read, edit, undo and save a song (`api.js`), and its WebMCP registration (`webmcp.js`); `index.js` gathers them as one object |
 | `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js`, `vgm2rsng.js`, `nsf2rsng.js`, `gbs2rsng.js`, `ym2rsng.js` and `spc2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes, VGM logs, NES tunes, GBS files, YM files, PT3 modules and SPC snapshots to `.rsng` from the command line, on the same library |
 | `mcp/server.js` | the API as a local MCP server (stdio), for Claude Code and other MCP clients |
 | `engine/player.wasm` | the audio engine, prebuilt (see [Licences](#licences)) |
@@ -283,7 +283,9 @@ agent edits it the same way, with the same undo. The tools are `getSong`,
 `getPattern`, `getInstrument`, `getWave`, `getReference`, `newSong`,
 `openSong`, `saveSong`, `undo`, `setSongInfo`, `setOrder`, `addPattern`,
 `setPattern`, `setCells`, `clearCells`, `addInstrument`, `setInstrument`,
-`setWavetable` and `setSample`; the page adds `play` and `stop`. Each checks
+`setWavetable` and `setSample`, and three that listen: `analyseAudio`,
+`spectrogram` and `renderAudio`; the page adds `play`, `stop` and
+`showSpectrogram`. Each checks
 its input against its JSON schema and fails with a plain message, changing
 nothing; each returns a Promise of plain JSON. The Help window's Scripting
 tab lists them with what they do.
@@ -306,13 +308,34 @@ tab lists them with what they do.
   out of it, also through a symbolic link, is refused, and the server never
   writes through a link. It is written by hand, with no packages.
 
+### Listening
+
+An agent cannot hear, so the sound tools turn the sound into something it can
+read or look at. Each renders the song with the engine itself
+(`engine/player.wasm`, as the page plays it, faster than real time and with no
+speakers), from an order position, for some positions or seconds, with all
+channels or only some (the others keep their tempo changes):
+
+- `analyseAudio` measures each short window: its place in the song (order
+  position, pattern, row), loudness, balance, main pitch as a note name and
+  cents, and brightness; then the note starts and the whole play's peak and
+  clipping. With `channelsApart` each channel is measured alone.
+- `spectrogram` draws it as a PNG: time to the right, frequency upwards on a
+  log scale, loudness as colour, a dotted line where each order position
+  starts. The MCP server returns it as an image; the page's **Spectrogram**
+  button (and `showSpectrogram`) shows it in a window, for a screenshot.
+- `renderAudio` writes a 16-bit stereo WAV at 48 kHz: a file inside `--root`
+  in the MCP server, a download in the page.
+
 ## Tests
 
 `npm test` runs `test/rsng.test.mjs` and `test/api.test.mjs`; CI runs both on
 every push and pull request. `test/api.test.mjs` checks every tool, bad
 input (refused, nothing changed), undo back through every kind of edit byte
-for byte, the three WebMCP forms on stand-ins, and the MCP server over stdio,
-with paths out of its folder refused.
+for byte, the three WebMCP forms on stand-ins, the MCP server over stdio,
+with paths out of its folder refused, and the sound tools on a song of known
+notes: the right note in the right rows, each channel alone, silence, the note
+starts, a tempo change on a silenced channel, the PNG and the WAV.
 
 `npm test` checks the library: a random song with every column and effect
 is read back cell for cell and written again byte for byte the same, and

@@ -35,6 +35,8 @@ import { isVgm, readVgm, readVgmFile, runVgm } from './vgm.js';
 import { NesApu, NesCpu, isNsf, isNsfe, readNsf, readNsfFile, runNsf } from './nes.js';
 import { Spc700 } from './spc700.js';
 import { isSpc, readSpc, readSpcFile, runSpc, spcBrr } from './snes.js';
+import { adler32, deflate, zlibDeflate } from './deflate.js';
+import { SOUND_MAX_SECONDS, SOUND_RATE, fft, hzNote, measurePlay, noteStarts, palettePng, pitchAt, renderPlay, soloSong, soundEngine, spectrogramPng, wavBytes } from './sound.js';
 import { API_TOOLS, API_VERSION, apiSession, buildApi, cellToJson, checkInput, extraToJson, deepCopy, fileKind, fileSongs, fromBase64, giveWave, readAnySong, remember, setOperatorField, toBase64, undoStep } from './api.js';
 import { registerWebMcp } from './webmcp.js';
 
@@ -45,5 +47,7 @@ const RSNG = {
   readSpc, isSpc, readSpcFile, runSpc, Spc700, spcBrr,
   API_TOOLS, API_VERSION, apiSession, buildApi, cellToJson, checkInput, extraToJson, deepCopy, fileKind, fileSongs, fromBase64, giveWave, readAnySong, remember, setOperatorField, toBase64, undoStep,
   registerWebMcp,
+  adler32, deflate, zlibDeflate,
+  SOUND_MAX_SECONDS, SOUND_RATE, fft, hzNote, measurePlay, noteStarts, palettePng, pitchAt, renderPlay, soloSong, soundEngine, spectrogramPng, wavBytes,
 };
 export default RSNG;

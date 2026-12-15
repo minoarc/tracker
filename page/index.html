@@ -150,6 +150,7 @@
   <button id="playpat" title="Space: this pattern, looping">▶ Pattern</button>
   <button id="stop" title="Escape">■ Stop</button>
   <label class="inline"><input type="checkbox" id="follow" checked> follow</label>
+  <button id="spectro" title="This order position as a spectrogram, rendered by the engine (and as a WAV file to download)">Spectrogram</button>
   <span class="sep"></span>
   <label class="inline">Octave <select id="octave"></select></label>
   <label class="inline">Step <input type="number" id="step" min="0" max="16" value="1"></label>
@@ -250,6 +251,18 @@
   <div class="row" style="justify-content:flex-end; margin-top:12px">
     <button type="button" id="sp-cancel">Cancel</button>
     <button type="button" id="sp-ok" class="primary">OK</button>
+  </div>
+</dialog>
+
+<dialog id="sg">
+  <button type="button" class="x" id="sg-x" title="Close (Escape)" aria-label="Close">×</button>
+  <h3>Spectrogram</h3>
+  <p class="sub" id="sg-what"></p>
+  <img id="sg-img" alt="Spectrogram" style="display:block; max-width:100%; border:1px solid var(--line); border-radius:6px">
+  <p class="sub" id="sg-axis" style="margin-top:8px"></p>
+  <div class="row" style="justify-content:flex-end; margin-top:12px">
+    <button type="button" id="sg-wav" title="The same sound as a 16-bit WAV file">Download WAV</button>
+    <button type="button" id="sg-close" class="primary">Close</button>
   </div>
 </dialog>
 
@@ -1028,6 +1041,10 @@ HELP_TABS.Scripting = () => `
       : 'This browser has no WebMCP, so no agent is offered the tools. In Chrome it can be turned on in chrome://flags (WebMCP for testing).'}</p>
     <h4>The tools</h4>
     <dl>${api.tools.map((t) => `<dt>${t.name}</dt><dd>${escapeHtml(t.description)}</dd>`).join('')}</dl>
+    <h4>Listening</h4>
+    <p>An agent cannot hear, so <code>analyseAudio</code>, <code>spectrogram</code> and <code>renderAudio</code> render the song
+      with the engine itself, faster than it plays and with no sound, and give back numbers (loudness, pitch and note starts,
+      row by row), a picture, or a WAV file. The <b>Spectrogram</b> button shows the order position at the cursor that way.</p>
     <p>The same tools, working on song files, are in the tracker's repository as a local MCP server (<code>mcp/server.js</code>).</p>`;
 let helpTab = 'Instruments';
 function renderHelp() {
@@ -1197,7 +1214,7 @@ $('gridwrap').addEventListener('mousedown', (e) => {
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
-  if ($('extras').open || $('help').open) return;   // the popup has the keys
+  if ($('extras').open || $('help').open || $('sg').open) return;   // the popup has the keys
   if (e.key === 'F1') { e.preventDefault(); return openHelp(); }
   if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); return openExtras(); }
   if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) {
@@ -1292,8 +1309,47 @@ const PAGE_TOOLS = [
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
     run: () => { stop(); return { stopped: true }; },
   },
+  {
+    name: 'showSpectrogram', title: 'Show a spectrogram', readOnly: true,
+    description: 'Draw a spectrogram, as the spectrogram tool does, and show it in a window on the page, so it can be looked at or a screenshot taken; returns what it shows, without the image. Defaults to the order position at the cursor.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: R.API_TOOLS.find((t) => t.name === 'spectrogram').inputSchema.properties },
+    run: async (ctx, x) => {
+      const input = Object.assign({ fromPosition: cur.order, positions: 1 }, x);
+      const r = await api.spectrogram(input);
+      sgInput = input;
+      $('sg-img').src = 'data:image/png;base64,' + r.png;
+      $('sg-img').width = r.width; $('sg-img').height = r.height;
+      const what = `${r.seconds.toFixed(2)} s from order position ${R.hex2(input.fromPosition)}` +
+        (input.channels ? `, channel${input.channels.length > 1 ? 's' : ''} ${input.channels.map((c) => c + 1).join(', ')}` : '') +
+        (r.ended === 'seconds' ? ' (cut at the time limit)' : '');
+      $('sg-what').textContent = what + '. Time runs left to right, frequency upwards; dark is quiet, then magenta, cyan and white.';
+      $('sg-axis').textContent = `${r.minHz} Hz at the bottom to ${r.maxHz} Hz at the top, on a log scale; ${r.dbRange} dB from dark to white. ` +
+        (r.positions.length > 1 ? `Dotted lines: order positions ${r.positions.slice(1).map((m) => R.hex2(m.orderPosition)).join(', ')} start.` : '');
+      if (!$('sg').open) $('sg').showModal();
+      delete r.png;
+      return r;
+    },
+  },
 ];
-const api = R.buildApi({ session: S, bank, save: pageSave, changed: songChanged, tools: PAGE_TOOLS });
+// The engine for the sound tools: its own copy, not the one playing.
+let soundModule = null;
+const soundEngine = () => soundModule || (soundModule = R.soundEngine(Uint8Array.from(atob(WASM_B64), (c) => c.charCodeAt(0))));
+function downloadAudio(bytes, { fileName }) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })), download: fileName });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  status(`Downloaded ${fileName} (${(bytes.length / 1048576).toFixed(1)} MB).`);
+  return { fileName };
+}
+let sgInput = null;
+$('spectro').onclick = async () => {
+  status('Rendering…');
+  try { await api.showSpectrogram({}); status('Spectrogram of order position ' + R.hex2(sgInput.fromPosition) + '.'); }
+  catch (e) { status(e.message, true); }
+};
+$('sg-wav').onclick = () => { const x = Object.assign({}, sgInput); delete x.width; delete x.height; delete x.minHz; delete x.maxHz; edit('renderAudio', x); };
+$('sg-close').onclick = $('sg-x').onclick = () => $('sg').close();
+$('sg').addEventListener('close', () => $('gridwrap').focus());
+const api = R.buildApi({ session: S, bank, save: pageSave, changed: songChanged, tools: PAGE_TOOLS, engine: soundEngine, saveAudio: downloadAudio });
 document.minoarc ??= {};               // shared with the other Minoarc pages: made only when missing, never replaced
 document.minoarc.tracker = api;
 api.webmcp = R.registerWebMcp(api, { window, document, navigator });
