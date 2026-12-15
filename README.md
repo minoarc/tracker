@@ -308,6 +308,17 @@ tab lists them with what they do.
   out of it, also through a symbolic link, is refused, and the server never
   writes through a link. It is written by hand, with no packages.
 
+### Projects
+
+The page keeps songs in the browser, in **projects** that the Minoarc studio
+shares (`docs/projects.md`, `page/minoarc-store.js`): the address holds
+`?project=…&song=…`, so a reload, a bookmark or a second tab lands on the same
+song, where it was left. With no project in the address the page asks for a
+new project's name. The dropdown beside **Song** switches between the
+project's songs or makes a new one; New and Open… add a song to the project;
+Save still writes the `.rsng` to disk. The page tools `listFiles` and
+`switchFile` do the same for agents.
+
 ### Listening
 
 An agent cannot hear, so the sound tools turn the sound into something it can
