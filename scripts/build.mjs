@@ -23,21 +23,22 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));   // sc
 const SRC = path.join(ROOT, 'src');
 const BANK_DIR = path.join(ROOT, 'banks', 'dmxopl3'), BANK = path.join(BANK_DIR, 'DMXOPL3-by-sneakernets-GS.wopl');
 
-// src/ as one classic script: the modules in the order index.js imports them, then index.js.
+// src/ (and lib/chunks.mjs) as one classic script: the modules in the order index.js imports them, then index.js.
 export function bundle() {
   const index = fs.readFileSync(path.join(SRC, 'index.js'), 'utf8');
-  const order = [...index.matchAll(/^import \{[^}]*\} from '\.\/([\w-]+)\.js';$/gm)].map((m) => m[1]).concat('index');
+  const order = [...index.matchAll(/^import \{[^}]*\} from '(\.\/[\w-]+\.js|\.\.\/lib\/[\w-]+\.mjs)';$/gm)]
+    .map((m) => m[1].startsWith('./') ? 'src/' + m[1].slice(2) : m[1].slice(3)).concat('src/index.js');
   const parts = order.map((name) => {
-    const text = fs.readFileSync(path.join(SRC, name + '.js'), 'utf8');
+    const text = fs.readFileSync(path.join(ROOT, name), 'utf8');
     for (const line of text.split('\n'))
-      if (/^\s*(import|export)\b/.test(line) && !/^import \{[^}]*\} from '\.\/[\w-]+\.js';$/.test(line) &&
+      if (/^\s*(import|export)\b/.test(line) && !/^import \{[^}]*\} from '(\.\/[\w-]+\.js|\.\.\/lib\/[\w-]+\.mjs)';$/.test(line) &&
           !/^export (async function|function|const|let|class) /.test(line) && line !== 'export default RSNG;')
-        throw new Error(`src/${name}.js: "${line.trim()}" is not a form scripts/build.mjs can join`);
+        throw new Error(`${name}: "${line.trim()}" is not a form scripts/build.mjs can join`);
     const body = text.split('\n')
-      .filter((l) => !/^import \{[^}]*\} from '\.\/[\w-]+\.js';$/.test(l) && l !== 'export default RSNG;')
+      .filter((l) => !/^import \{[^}]*\} from '(\.\/[\w-]+\.js|\.\.\/lib\/[\w-]+\.mjs)';$/.test(l) && l !== 'export default RSNG;')
       .map((l) => l.replace(/^export (async function|function|const|let|class) /, '$1 '))
       .join('\n');
-    return `// ---- src/${name}.js\n${body}`;
+    return `// ---- ${name}\n${body}`;
   });
   return `(function () {\n'use strict';\n${parts.join('\n')}\nglobalThis.RSNG = RSNG;\n})();\n`;
 }

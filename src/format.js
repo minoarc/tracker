@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The song commands, the chunk container (the Minoarc chunk container), the
-// Instrument layout and its fields, and names for notes and commands.
+// The song commands, the chunk container calls (lib/chunks.mjs holds the
+// container), the Instrument layout and its fields, and names for notes and commands.
+
+import { readChunks, writeChunks } from '../lib/chunks.mjs';
 
 // ---------------------------------------------------------------- the song commands
 
@@ -29,63 +31,17 @@ export const FX_KINDS = { 0: 'arp', 1: 'slide', 2: 'slide', 4: 'vib', 10: 'vslid
 
 // ---------------------------------------------------------------- the container
 
-export const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
-    t[i] = c >>> 0;
-  }
-  return t;
-})();
-
-export function crc32(bytes) {
-  let c = 0xFFFFFFFF;
-  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
-  return (c ^ 0xFFFFFFFF) >>> 0;
-}
-
 export const td = new TextDecoder(), te = new TextEncoder();
 
+// A Minoarc chunk container's chunks, END left out: [{ tag, data }]; the
+// container itself is lib/chunks.mjs (minoarc/library). Throws on a damaged file.
 export function readContainer(buf, magic) {
-  const b = new Uint8Array(buf), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  if (b.length < 16 || td.decode(b.subarray(0, 4)) !== magic) throw new Error('not a Minoarc song file');
-  if (dv.getUint16(4, true) !== 1) throw new Error('unknown container version');
-  const headerSize = dv.getUint32(8, true);
-  if (headerSize < 16 || headerSize % 4 || headerSize > b.length) throw new Error('damaged container');
-  const chunks = [];
-  let at = headerSize;
-  for (;;) {
-    if (at + 12 > b.length) throw new Error('the file is cut off');
-    const tag = td.decode(b.subarray(at, at + 4)), len = dv.getUint32(at + 4, true);
-    const padded = len + (-len & 3);
-    if (at + 12 + padded > b.length) throw new Error('a chunk runs past the end');
-    if (crc32(b.subarray(at, at + 8 + len)) !== dv.getUint32(at + 8 + padded, true))
-      throw new Error(`the ${tag} chunk is damaged (CRC)`);
-    if (tag === 'END ') break;
-    chunks.push({ tag, data: b.slice(at + 8, at + 8 + len) });
-    at += 12 + padded;
-  }
-  return chunks;
+  return readChunks(buf, magic);
 }
 
+// A container of the chunks, END added.
 export function writeContainer(magic, chunks) {
-  let size = 16;
-  for (const c of chunks) size += 12 + c.data.length + (-c.data.length & 3);
-  size += 12;
-  const out = new Uint8Array(size), dv = new DataView(out.buffer);
-  out.set(te.encode(magic), 0);
-  dv.setUint16(4, 1, true);
-  dv.setUint32(8, 16, true);
-  let at = 16;
-  for (const c of [...chunks, { tag: 'END ', data: new Uint8Array(0) }]) {
-    out.set(te.encode(c.tag), at);
-    dv.setUint32(at + 4, c.data.length, true);
-    out.set(c.data, at + 8);
-    dv.setUint32(at + 8 + c.data.length + (-c.data.length & 3), crc32(out.subarray(at, at + 8 + c.data.length)), true);
-    at += 12 + c.data.length + (-c.data.length & 3);
-  }
-  return out;
+  return writeChunks(magic, chunks);
 }
 
 // ---------------------------------------------------------------- instruments
