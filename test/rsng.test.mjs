@@ -294,7 +294,7 @@ let modBytes = null, modBest = null;
     const mlog = tool('mod2rsng.js', [path.join(tmp, 'm.mod'), '-o', path.join(tmp, 'm.rsng')]);
     const mconv = R.readSong(new Uint8Array(fs.readFileSync(path.join(tmp, 'm.rsng'))).buffer);
     check(/4 channels, 2 positions, 2 patterns, loops to position 1/.test(mlog) && json(mconv.patterns) === json(modBest.patterns),
-      'mod2rsng.js: the module as the tracker opens it');
+      'mod2rsng.js: the module as Voices opens it');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 // 8. the pages' copy: the modules joined into one script (scripts/build.mjs) give the same library

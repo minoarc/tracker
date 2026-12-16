@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Samples and wavetables: the records of SMPL, as the tracker keeps them.
+// Samples and wavetables: the records of SMPL, as Voices keeps them.
 
 import { concat } from './format.js';
 
@@ -7,7 +7,7 @@ import { concat } from './format.js';
 
 // SMPL holds the records that operators with WAVE_SAMPLE or WAVE_TABLE
 // point at by data_offset (console_sys.h: SampleHeader and its frames,
-// WaveTable and its steps). The tracker keeps them as song.waves; while a
+// WaveTable and its steps). Voices keeps them as song.waves; while a
 // song is open, such an operator's data_offset is the number of its wave in
 // that list (NO_WAVE: none). Writing the song lays the waves out in SMPL
 // and puts the offsets back.
@@ -60,7 +60,7 @@ export function sampleFrame(w, k) {
 
 // Read SMPL into waves; each referring operator's data_offset becomes the
 // number of its wave (NO_WAVE if it points nowhere useful). `list` (the
-// tracker's own, from xTRK) names every wave written, used or not, by
+// Voices' own, from xTRK) names every wave written, used or not, by
 // its offset: they come first, in that order, with their names.
 export function readWaves(instruments, smpl, list = []) {
   const waves = [], at = new Map(), size = smpl ? smpl.length : 0;

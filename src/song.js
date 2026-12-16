@@ -234,7 +234,7 @@ export function writeSong(song, play = {}) {
   return writeContainer('RSNG', chunks);
 }
 
-// DATE is Unix time, int64 (file-chunks.md 2.6). The tracker shows and
+// DATE is Unix time, int64 (file-chunks.md 2.6). Voices shows and
 // takes it as YYYY, YYYY-MM or YYYY-MM-DD (UTC); a bare year is 1 January.
 export function readDate(d) {
   if (!d || d.length < 8) return '';
@@ -331,7 +331,7 @@ export const i16 = (a, k) => { const v = a[k] | a[k + 1] << 8; return v >= 0x800
 
 // Lay one channel's commands at one row into a cell. `active` maps each
 // effect running from the rows before to the cell that set it, so the
-// stop commands that end it are recognised as the tracker's own. An effect
+// stop commands that end it are recognised as Voices' own. An effect
 // the next row neither repeats nor stops ran on in the original (the song
 // data's effects last until changed): its cell keeps it as a command
 // instead, which lasts as well.
@@ -360,7 +360,7 @@ export function toCell(cmds, active) {
     } else if (op === CH.OFF && i < key && cmds[key].op === CH.NOTE) { /* released, then struck again: the note does both */ }
     else if (op === CH.INSTRUMENT && c.inst === null && !after) c.inst = args[0];
     else if (op === CH.VOLUME && c.vol === null && !after) c.vol = args[0];
-    else if (op === CH.LENGTH && args[0] === 0 && args[1] === 0) { /* the tracker's own: notes hold */ }
+    else if (op === CH.LENGTH && args[0] === 0 && args[1] === 0) { /* Voices' own: notes hold */ }
     else pending.push({ op, args, after: after || key < 0 });
   });
   const stopped = new Set();
@@ -424,7 +424,7 @@ export function readSong(buf, options = {}) {
   const text = (tag) => { const d = get(tag); return d ? td.decode(d).replace(/\0+$/, '') : ''; };
   const dver = get('DVER');
   if (!dver || dver.length < 4 || dver[0] !== SONG_DATA_VERSION || dver[1] || dver[2] || dver[3])
-    throw new Error('unsupported song version (this tracker reads version ' + SONG_DATA_VERSION + ')');
+    throw new Error('unsupported song version (Voices reads version ' + SONG_DATA_VERSION + ')');
   const s = get('SONG');
   if (!s || s.length < 28) throw new Error('no SONG chunk');
   const dv = new DataView(s.buffer, s.byteOffset, s.byteLength);
@@ -448,7 +448,7 @@ export function readSong(buf, options = {}) {
   const calls = trk ? Array.from({ length: n }, (_, ch) => channelCalls(s, dv.getUint32(28 + 4 * ch, true))) : null;
   if (trk && trk.v === 1 && trk.ticksPerRow > 0 && Array.isArray(trk.patterns) && Array.isArray(trk.order) &&
       trk.order.every((pi) => trk.patterns[pi]) && calls.every((c) => c && c.length === trk.order.length)) {
-    // the tracker's own: each pattern of each channel is the phrase its call names
+    // Voices' own: each pattern of each channel is the phrase its call names
     song.ticksPerRow = trk.ticksPerRow;
     song.rowsPerBeat = trk.rowsPerBeat || 4;
     song.patterns = trk.patterns.map((p) => Object.assign(newPattern(p.rows, n), { name: p.name || '' }));
@@ -543,7 +543,7 @@ export function bestEffort(song, flat, exact) {
 
 // The commands a cell can carry besides its columns, with their arguments
 // (console_sys.h). Structural commands (calls, loops, jumps, waits, the
-// end) are the tracker's own and cannot be added.
+// end) are Voices' own and cannot be added.
 export const EXTRA = {
   [CH.NOTE]: { label: 'Note', args: [['note', 'u8', 'MIDI note']] },
   [CH.OFF]: { label: 'Release', args: [] },

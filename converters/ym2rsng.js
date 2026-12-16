@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 // Convert AY-3-8910 / YM2149 music into a Minoarc song (.rsng, the Minoarc
-// song format), with the same code the web tracker opens it with (src/ay.js):
+// song format), with the same code Voices opens it with (src/ay.js):
 //
 //     node converters/ym2rsng.js tune.ym|tune.pt3 [-o tune.rsng] [--seconds S] [--exact]
 //          [--name TEXT] [--auth TEXT] [--licn TEXT] [--desc TEXT]

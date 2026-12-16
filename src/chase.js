@@ -144,7 +144,7 @@ export function entryBytes(state, ch, from) {
   return out;
 }
 
-// A play from order position k (the tracker's play buttons): the song from
+// A play from order position k (Voices' play buttons): the song from
 // there, or with `only` that position on repeat, each channel set up first
 // as the rows before left it; from its row `row` (a change while it plays).
 export function writePlay(song, k, only = false, cache = {}, row = 0) {

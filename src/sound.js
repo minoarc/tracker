@@ -249,7 +249,7 @@ export function noteStarts(mono, play) {
 
 // ---------------------------------------------------------------- the spectrogram
 
-// The tracker's colours, dark to light: background, panel, magenta, cyan, text.
+// Voices' colours, dark to light: background, panel, magenta, cyan, text.
 export const SPECTRO_STOPS = [[0x07, 0x04, 0x0f], [0x1a, 0x10, 0x33], [0xff, 0x4f, 0xd8], [0x7f, 0xf8, 0xff], [0xf4, 0xf2, 0xff]];
 const SPECTRO_MARK = 255;                   // palette index of the order position lines
 function spectroPalette() {
@@ -277,7 +277,7 @@ export function palettePng(width, height, indices, palette) {
 }
 
 // A spectrogram of a rendered play: time left to right, frequency upwards on
-// a log scale from minHz to maxHz, loudness as colour (the tracker's palette,
+// a log scale from minHz to maxHz, loudness as colour (Voices' palette,
 // dark is quiet) over dbRange, with a faint line where each order position starts.
 export function spectrogramPng(play, { width = 800, height = 256, minHz = 40, maxHz = 16000, dbRange = 90 } = {}) {
   const { rate, frames, left, right, block, ticks, song, rows, loopAt } = play;

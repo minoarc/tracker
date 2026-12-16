@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Minoarc songs: the library of the web tracker and the converters (page/index.html): the chunk container
+// Minoarc songs: the library of Voices and the converters (page/index.html): the chunk container
 // (the Minoarc chunk container), and a tracker song (patterns, an order list,
 // instruments) compiled to and read back from a .rsng (the Minoarc song format,
 // the song section of Minoarc's console_sys.h).

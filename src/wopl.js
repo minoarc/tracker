@@ -7,7 +7,7 @@ import { INSTRUMENT_SIZE } from './format.js';
 
 // An OPL (YMF262) instrument bank in WOPL format (libADLMIDI, OPL3 Bank
 // Editor) as Minoarc instruments: its 128 melodic programs (bank 0) and its
-// drum kit (percussion bank 0). The tracker and the MIDI converter
+// drum kit (percussion bank 0). Voices and the MIDI converter
 // (converters/midi2rsng.js) use DMXOPL3,
 // banks/dmxopl3/. How an OPL voice becomes a Minoarc instrument (the
 // scales of synth.c):

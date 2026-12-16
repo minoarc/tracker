@@ -2,7 +2,7 @@
 
 `player.wasm` is a prebuilt WebAssembly build of the Minoarc audio engine:
 the console's built-in audio driver (synth and song player) and its stereo
-mixer. The tracker page runs it to play songs.
+mixer. The Voices page runs it to play songs.
 
 - **Source:** not published. The engine's source is part of the Minoarc
   console project and is not open source yet.
