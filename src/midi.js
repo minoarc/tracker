@@ -12,7 +12,7 @@ import { BANK_NOTICE, pyRound } from './wopl.js';
 // many channels as it has notes sounding at once, MIDI channel 10 a
 // channel per kind of drum; at most 16), each part on its General MIDI
 // instrument from a WOPL bank (gmBank). The command-line converter
-// (converters/midi2rsng.js) and the tracker both read MIDI
+// (converters/midi2rsng.js) and Voices both read MIDI
 // with this.
 export const NAME_PROGRAM = [['sub', 39], ['bass', 33], ['chord', 88], ['pad', 88], ['string', 48], ['choir', 52], ['lead', 80], ['melod', 80],
   ['solo', 80], ['arp', 24], ['pluck', 24], ['guitar', 24], ['organ', 16], ['bell', 14], ['brass', 61], ['horn', 60], ['flute', 73],
@@ -222,7 +222,7 @@ export function readMidi(buf, options = {}) {
 export const isMidi = (bytes) => bytes.length >= 14 && String.fromCharCode(...bytes.subarray(0, 4)) === 'MThd';
 
 // Only the instruments a song uses, in their order, its commands renumbered
-// (the converters write songs this way; the tracker keeps the whole bank).
+// (the converters write songs this way; Voices keeps the whole bank).
 export function keepUsedInstruments(song) {
   const used = new Set();
   for (const p of song.patterns) for (const col of p.cells) for (const c of col) {

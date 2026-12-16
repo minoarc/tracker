@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 // Convert an NES tune (.nsf, .nsfe) into a Minoarc song (.rsng, the Minoarc
-// song format), with the same code the web tracker opens NES tunes with
+// song format), with the same code Voices opens NES tunes with
 // (src/nes.js, the 6502 of src/c64.js):
 //
 //     node converters/nsf2rsng.js tune.nsf [-o tune.rsng] [--song N] [--seconds S] [--exact]

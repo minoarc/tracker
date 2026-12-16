@@ -1,4 +1,4 @@
-# Test every push and pull request; on main, build the tracker and publish it to GitHub Pages.
+# Test every push and pull request; on main, build Voices and publish it to GitHub Pages.
 name: Test and publish
 
 on:

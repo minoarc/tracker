@@ -1,11 +1,11 @@
-# Minoarc tracker
+# Minoarc Voices
 
 A pattern tracker for Minoarc songs (`.rsng`) that runs in the browser: write,
 open, play and save songs, and open MIDI files, tracker modules (MOD, S3M,
 XM, IT), C64 SID tunes, Mega Drive / Genesis VGM logs, NES tunes (NSF), Game Boy music (GBS), AY-3-8910 / YM2149 music (YM files, Pro Tracker 3 modules) and SNES music (SPC), converted on opening. Files are read in the browser and never
 uploaded.
 
-**Live:** https://minoarc.com/tracker/
+**Live:** https://minoarc.com/voices/
 
 The page runs the Minoarc console's own audio engine (its built-in audio
 driver, synth and song player, and its stereo mixer) as WebAssembly
@@ -50,14 +50,14 @@ The library's modules keep to a form `scripts/build.mjs` joins without a bundler
 one-line `import { ... } from './x.js'`, `export` only in front of
 top-level declarations, and top-level names unique across `src/`.
 
-## The tracker
+## Voices
 
 - **Songs are ordinary `.rsng` files.** A tracker song is written in a fixed
   shape: each pattern of each channel is one phrase (rows of commands and
   waits, then `CH_RETURN`), and each channel's stream calls them in the order
   list's order, with `CH_LOOP` / `CH_LOOP_END` around the part that loops.
   Every player plays it like any other song.
-- **`xTRK`** is the tracker's private chunk (in the Minoarc chunk container, tags
+- **`xTRK`** is Voices' private chunk (in the Minoarc chunk container, tags
   starting with `x` are private, and readers skip them). It holds what the
   song data cannot: ticks per row, rows per beat, each pattern's rows and
   name, the order list, the loop position and the instruments' names, as
@@ -101,7 +101,7 @@ top-level declarations, and top-level names unique across `src/`.
 - **Not as in the original:** when an import rearranges the music (a
   module packed onto 16 channels, any SID tune, VGM log or SPC) or cannot keep all of it (module
   notes where more than 16 sound at once, MIDI notes beyond 16 channels,
-  drums the kit has no sound for), the tracker says so in a notice on opening, and the converters
+  drums the kit has no sound for), Voices says so in a notice on opening, and the converters
   print a warning for each.
 - **Impulse Tracker** (`.it`) modules open the same way, in sample or
   instrument mode, with IT 2.14 and 2.15 compressed samples unpacked on
@@ -239,7 +239,7 @@ top-level declarations, and top-level names unique across `src/`.
 - **Columns:** note (or release), instrument, volume, one effect:
   `0xy` arpeggio, `1xx` / `2xx` pitch slide, `3xx` slide to the note,
   `4xy` vibrato, `Axy` volume slide, `Fxx` tempo. 0, 1, 2, 4 and A last for
-  their row: the tracker writes a stop on the next row without them.
+  their row: Voices writes a stop on the next row without them.
 - **Extra commands:** commands a cell carries besides its columns: pitch
   bends and slides, vibrato, sweeps of an instrument byte or of the 16-bit
   width, patches, tuning, legato, position, a second note. An imported song
@@ -259,7 +259,7 @@ top-level declarations, and top-level names unique across `src/`.
   (also on hover over its name), the eight routing algorithms drawn from the
   synth's own table (click one to use it), and the columns, keys and play
   modes.
-- **Playing from the middle** starts at once: the tracker works out what
+- **Playing from the middle** starts at once: Voices works out what
   each channel has in force where each order position starts (`chase` in
   `src/chase.js`), the way the song player gets there: instrument, volume (with
   volume slides), note length, legato, tuning, position, vibrato, arpeggio,
@@ -290,18 +290,18 @@ its input against its JSON schema and fails with a plain message, changing
 nothing; each returns a Promise of plain JSON. The Help window's Scripting
 tab lists them with what they do.
 
-- **In the page**, as `document.minoarc.tracker`: `version`, `tools`,
+- **In the page**, as `document.minoarc.voices`: `version`, `tools`,
   `call(name, input)` and one method per tool. The Minoarc studio sets
   `document.minoarc.studio` beside it; each page makes `document.minoarc`
   only when it is missing.
 - **WebMCP**, for browser agents: the page offers the same tools to the first
   of `window.toolManager.registerTool` (the W3C draft),
   `registerTool` on `navigator`, `document` or `window.modelContext`, and
-  `provideContext`; `document.minoarc.tracker.webmcp` says which, or `null`.
+  `provideContext`; `document.minoarc.voices.webmcp` says which, or `null`.
 - **A local MCP server** for Claude Code, on files in one folder:
 
   ```sh
-  claude mcp add minoarc-tracker -- node /path/to/tracker/mcp/server.js --root /path/to/songs
+  claude mcp add minoarc-voices -- node /path/to/voices/mcp/server.js --root /path/to/songs
   ```
 
   `openSong` and `saveSong` take a `path` inside `--root`; a path that leads
@@ -392,7 +392,7 @@ Pages (`.github/workflows/pages.yml`). Pull requests run the tests only.
 
 ## Licences
 
-- **The tracker, the library, the converters and the tests:** GPL-3.0-only
+- **Voices, the library, the converters and the tests:** GPL-3.0-only
   (`LICENSE`).
 - **`engine/player.wasm`:** a prebuilt binary of the Minoarc audio engine,
   under its own terms (`engine/NOTICE.md`); its source is not published,

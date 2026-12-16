@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 // Convert a tracker module into a Minoarc song (.rsng, the Minoarc song format),
-// with the same code the web tracker opens modules with: a ProTracker-style
+// with the same code Voices opens modules with: a ProTracker-style
 // .mod (M.K., M!K!, FLT4, xCHN, xxCH; src/mod.js), a Scream Tracker 3 .s3m, a
 // FastTracker 2 .xm or an Impulse Tracker .it (src/tracked.js); a module with more than 16 channels is packed onto 16:
 //
@@ -10,7 +10,7 @@
 //
 // Each sample becomes an instrument playing it (without smoothing, as the
 // trackers did; an XM or IT instrument with several samples becomes one each). By default the module's own patterns and order are kept,
-// its effects on the tracker's effect column where there is one (the ones
+// its effects on Voices' effect column where there is one (the ones
 // that cannot be are listed). --exact plays it the way ProTracker does, tick
 // by tick (speed, tempo, breaks, jumps, loops, delays, slides, vibrato,
 // arpeggio, finetune...), on one tick a row. The module's loop (a jump back)

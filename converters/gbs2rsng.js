@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 // Convert Game Boy music (.gbs) into a Minoarc song (.rsng, the Minoarc song
-// format), with the same code the web tracker opens GBS files with
+// format), with the same code Voices opens GBS files with
 // (src/gb.js, src/sm83.js):
 //
 //     node converters/gbs2rsng.js music.gbs [-o music.rsng] [--song N] [--seconds S] [--exact]

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 // Convert a Standard MIDI File (.mid, type 0 or 1) into a Minoarc song
-// (.rsng, the Minoarc song format), with the same code the web tracker opens
+// (.rsng, the Minoarc song format), with the same code Voices opens
 // MIDI files with (src/midi.js):
 //
 //     node converters/midi2rsng.js tune.mid [-o tune.rsng] [--name TEXT] [--auth TEXT]
@@ -29,7 +29,7 @@
 //     and left out.
 //   - Time: ticks per beat is the smallest of 24, 48 or 96 that holds every
 //     note exactly (else 96, rounded); tempo changes are kept. The song is
-//     laid out as the tracker's patterns: on the row grid nearly every note
+//     laid out as Voices' patterns: on the row grid nearly every note
 //     falls on, or with --exact one tick a row.
 //   - The song plays once; --loop plays it again from the start.
 

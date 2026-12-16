@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 // Convert SNES music (.spc, a snapshot of the SNES sound module) into a
-// Minoarc song (.rsng, the Minoarc song format), with the same code the web
-// tracker opens .spc files with (src/snes.js, src/spc700.js):
+// Minoarc song (.rsng, the Minoarc song format), with the same code
+// Voices opens .spc files with (src/snes.js, src/spc700.js):
 //
 //     node converters/spc2rsng.js tune.spc [-o tune.rsng] [--seconds S] [--exact]
 //          [--name TEXT] [--auth TEXT] [--licn TEXT] [--desc TEXT]

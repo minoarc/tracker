@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-// Build the tracker as one self-contained page that opens straight from disk
+// Build Voices as one self-contained page that opens straight from disk
 // (where browsers load no module files and no worklet modules) or from any
 // static host:
 //

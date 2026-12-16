@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 // Convert a VGM log (.vgm, or gzipped .vgz) into a Minoarc song (.rsng, the Minoarc song format), with the same
-// code the web tracker opens VGM logs with (src/vgm.js):
+// code Voices opens VGM logs with (src/vgm.js):
 //
 //     node converters/vgm2rsng.js tune.vgz [-o tune.rsng] [--seconds S] [--exact]
 //          [--name TEXT] [--auth TEXT] [--licn TEXT] [--desc TEXT]
