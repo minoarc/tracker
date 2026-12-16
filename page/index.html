@@ -318,6 +318,9 @@
 /*MINOARC_PICKER*/
 </script>
 <script>
+/*MINOARC_FILES*/
+</script>
+<script>
 const WORKLET_SRC = /*WORKLET_SRC*/"";
 const WASM_B64 = /*WASM_B64*/"";
 const BANK_B64 = /*BANK_B64*/"";          // the General MIDI instruments (DMXOPL3, banks/dmxopl3/), for MIDI files
@@ -1154,15 +1157,15 @@ function showLost(name, lines) {
   $('lost').showModal();
 }
 $('l-ok').onclick = () => $('lost').close();
+// Opening and saving go through MinoarcFiles (page/minoarc-files.js): the browser's dialogs where it
+// has them and they may be used here, else the file input and a download.
 async function openFile() {
-  if (window.showOpenFilePicker) {
-    try {
-      const [h] = await showOpenFilePicker({ types: [{ description: 'Minoarc song, module (MOD, S3M, XM, IT), MIDI file, SID tune, VGM log, NES tune (NSF), Game Boy music (GBS), YM file, PT3 module or SNES SPC', accept: { 'application/octet-stream': ['.rsng', '.mod', '.s3m', '.xm', '.it', '.mid', '.midi', '.sid', '.vgm', '.vgz', '.nsf', '.nsfe', '.gbs', '.ym', '.pt3', '.spc'] } }] });
-      const f = await h.getFile();
-      return openBuffer(await f.arrayBuffer(), f.name, h);
-    } catch (e) { if (e.name === 'AbortError') return; }
-  }
-  $('file').click();
+  try {
+    const r = await MinoarcFiles.open({ description: 'Minoarc song, module (MOD, S3M, XM, IT), MIDI file, SID tune, VGM log, NES tune (NSF), Game Boy music (GBS), YM file, PT3 module or SNES SPC',
+      accept: { 'application/octet-stream': ['.rsng', '.mod', '.s3m', '.xm', '.it', '.mid', '.midi', '.sid', '.vgm', '.vgz', '.nsf', '.nsfe', '.gbs', '.ym', '.pt3', '.spc'] },
+      fallback: () => $('file').click() });
+    if (r) return openBuffer(await r.file.arrayBuffer(), r.file.name, r.handle);
+  } catch (e) { status('Cannot open: ' + e.message, true); }
 }
 // The API's saveSong writes through this (the host's save): to the file
 // opened, else to one picked, else as a download.
@@ -1170,20 +1173,16 @@ async function pageSave(bytes, { fileName }) {
   const as = saveAsNext;
   saveAsNext = false;
   const name = (song.name || 'song').replace(/[^\w\- ]+/g, '').trim().replace(/ +/g, '_') + '.rsng';
+  // the save dialog suggests the song's name (the file's own on Save as of an opened file); a download keeps the file's name
+  const suggested = typeof window.showSaveFilePicker === 'function' ? (fileHandle ? fileName : name) : as ? name : fileName;
+  let r;
   try {
-    if (!as && fileHandle && fileHandle.createWritable) {
-      const w = await fileHandle.createWritable(); await w.write(bytes); await w.close();
-    } else if (window.showSaveFilePicker) {
-      fileHandle = await showSaveFilePicker({ suggestedName: fileHandle ? fileName : name,
-        types: [{ description: 'Minoarc song', accept: { 'application/octet-stream': ['.rsng'] } }] });
-      const w = await fileHandle.createWritable(); await w.write(bytes); await w.close();
-    } else {
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes])), download: as ? name : fileName });
-      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    }
-  } catch (e) { if (e.name === 'AbortError') return { cancelled: true }; throw new Error('Cannot save: ' + e.message); }
-  status(`Saved ${fileHandle ? fileHandle.name : as ? name : fileName} (${bytes.length} bytes).`);
-  return { fileName: fileHandle ? fileHandle.name : as ? name : fileName };
+    r = await MinoarcFiles.save(bytes, { name: suggested, description: 'Minoarc song', accept: { 'application/octet-stream': ['.rsng'] }, handle: as ? null : fileHandle });
+  } catch (e) { throw new Error('Cannot save: ' + e.message); }
+  if (!r) return { cancelled: true };
+  if (r.handle) fileHandle = r.handle;
+  status(`${r.downloaded ? 'Downloaded' : 'Saved'} ${r.fileName} (${bytes.length} bytes).`);
+  return { fileName: r.fileName };
 }
 function save(as) { saveAsNext = as; edit('saveSong', {}); }
 
@@ -1198,12 +1197,7 @@ $('saveas').onclick = () => save(true);
 $('playsong').onclick = () => play('song');
 $('playpat').onclick = () => play('pattern');
 $('stop').onclick = stop;
-document.addEventListener('dragover', (e) => e.preventDefault());
-document.addEventListener('drop', async (e) => {
-  e.preventDefault();
-  const f = e.dataTransfer.files[0];
-  if (f) openBuffer(await f.arrayBuffer(), f.name);
-});
+MinoarcFiles.onDrop(async ([f]) => openBuffer(await f.arrayBuffer(), f.name));
 
 // the song's fields, each through setSongInfo (typing in one field is one undo step)
 const info = (id, key, ev = 'oninput', f = (v) => v) => { $(id)[ev] = (e) => edit('setSongInfo', { [key]: f(e.target.value) }); };
@@ -1538,8 +1532,7 @@ const PAGE_TOOLS = [
 let soundModule = null;
 const soundEngine = () => soundModule || (soundModule = R.soundEngine(Uint8Array.from(atob(WASM_B64), (c) => c.charCodeAt(0))));
 function downloadAudio(bytes, { fileName }) {
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })), download: fileName });
-  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  MinoarcFiles.download(bytes, fileName, 'audio/wav');
   status(`Downloaded ${fileName} (${(bytes.length / 1048576).toFixed(1)} MB).`);
   return { fileName };
 }

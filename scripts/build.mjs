@@ -72,6 +72,7 @@ function main() {
     ['/*RSNG_JS*/', bundle()],
     ['/*MINOARC_STORE*/', fs.readFileSync(path.join(ROOT, 'page', 'minoarc-store.js'), 'utf8')],
     ['/*MINOARC_PICKER*/', fs.readFileSync(path.join(ROOT, 'page', 'minoarc-picker.js'), 'utf8')],
+    ['/*MINOARC_FILES*/', fs.readFileSync(path.join(ROOT, 'page', 'minoarc-files.js'), 'utf8')],
     ['/*BANK_B64*/""', JSON.stringify(fs.readFileSync(BANK).toString('base64'))]]);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'index.html'), html);
