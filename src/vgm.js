@@ -34,7 +34,7 @@ import { WAVE_SAMPLE, setU32 } from './waves.js';
 import { bestEffort } from './song.js';
 import { OP_SAMPLE_NEAREST } from './mod.js';
 import { sidTiming } from './sid.js';
-import { gunzip, isGzip } from './inflate.js';
+import { gunzip, isGzip } from '../lib/deflate.mjs';
 import { FM_CHIP_NAMES, fmChannels, fmClocks, fmIsWrite, fmRecorder } from './fm.js';
 import { nesVgm, nesVgmClock } from './nes.js';
 import { GB_CLOCK, GB_FRAME, GbApu, gbSong } from './gb.js';

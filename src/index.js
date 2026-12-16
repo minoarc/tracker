@@ -16,6 +16,7 @@
 // or the pages' inlined copy (scripts/build.mjs), which sets globalThis.RSNG.
 
 import { crc32 } from '../lib/chunks.mjs';
+import { adler32, deflate, gunzip, inflateRaw, isGzip, zlibDeflate } from '../lib/deflate.mjs';
 import { CH, COMMAND_NAMES, FILTERS, FX_LETTERS, INSTRUMENT_SIZE, INST_FIELDS, NO_LOOP, OP_FIELDS, WAVES, defaultInstruments, envMs, getField, hex2, makeInstrument, msEnv, noteName, rawName, readContainer, setField, writeContainer } from './format.js';
 import { NO_WAVE, OP_TABLE_SMOOTH, SAMPLE_FORMATS, TABLE_SHAPES, WAVE_SAMPLE, WAVE_TABLE, getU32, newSample, newTable, quantizeTable, sampleFrame, setTableLength, setU32, shapeTable, waveUsers } from './waves.js';
 import { EXTRA, PATCH_FIELDS, SWEEP_MODES, cellEmpty, compileSong, decodeExtra, defaultExtra, emptyCell, encodeExtra, flattenChannel, newPattern, newSong, playOrder, readSong, setChannels, setRows, tickMs, writeSong } from './song.js';
@@ -26,7 +27,6 @@ import { BANK_NOTICE, gmBank } from './wopl.js';
 import { isMidi, keepUsedInstruments, midiChannels, readMidi } from './midi.js';
 import { C64, Cpu6510 } from './c64.js';
 import { isSid, readSid, readSidFile, runSid } from './sid.js';
-import { gunzip, inflateRaw, isGzip } from './inflate.js';
 import { FM_CHIPS } from './fm.js';
 import { Sm83 } from './sm83.js';
 import { GbApu, isGbs, readGbs, readGbsFile, runGbs } from './gb.js';
@@ -36,7 +36,6 @@ import { isVgm, readVgm, readVgmFile, runVgm } from './vgm.js';
 import { NesApu, NesCpu, isNsf, isNsfe, readNsf, readNsfFile, runNsf } from './nes.js';
 import { Spc700 } from './spc700.js';
 import { isSpc, readSpc, readSpcFile, runSpc, spcBrr } from './snes.js';
-import { adler32, deflate, zlibDeflate } from './deflate.js';
 import { SOUND_MAX_SECONDS, SOUND_RATE, fft, hzNote, measurePlay, noteStarts, palettePng, pitchAt, renderPlay, soloSong, soundEngine, spectrogramPng, wavBytes } from './sound.js';
 import { API_TOOLS, API_VERSION, apiSession, buildApi, cellToJson, checkInput, extraToJson, deepCopy, fileKind, fileSongs, fromBase64, giveWave, readAnySong, remember, setOperatorField, toBase64, undoStep } from './api.js';
 import { registerWebMcp } from './webmcp.js';
