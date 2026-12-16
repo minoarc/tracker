@@ -7,7 +7,7 @@
   "engines": { "node": ">=24.22.1" },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node test/rsng.test.mjs && node test/api.test.mjs",
+    "test": "node test/rsng.test.mjs && node test/api.test.mjs && node test/library.test.mjs",
     "mcp": "node mcp/server.js --root",
     "serve": "node scripts/serve.mjs",
     "midi2rsng": "node converters/midi2rsng.js",
