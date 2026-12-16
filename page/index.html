@@ -1333,9 +1333,7 @@ document.addEventListener('click', (e) => {
 // reload, a bookmark or a second tab lands on the same song.
 function setAddress() {
   if (!project || !file) return;
-  const q = new URLSearchParams(location.search);
-  q.set('project', project.id); q.set('song', file.id);
-  const url = '?' + q.toString() + location.hash;
+  const url = R.fileAddress('song', project.id, file.id, location.search) + location.hash;
   if (url !== location.search + location.hash) history.replaceState(null, '', url);
 }
 const viewNow = () => ({ cursor: { order: cur.order, row: cur.row, ch: cur.ch, col: cur.col, inst: cur.inst, op: cur.op }, octave: $('octave').value, step: $('step').value });
@@ -1398,12 +1396,12 @@ async function startProjects() {
   try {
     await M.open(() => status('A newer Minoarc page changed the project store: reload this page.', true));
     M.persist();
-    const q = new URLSearchParams(location.search), want = q.get('project');
+    const { project: want, file: id } = R.readAddress('song', location.search), K = R.KINDS.song;
     let p = want ? await M.getProject(want) : null;
-    if (!p) p = await MinoarcPicker.ask({ kind: 'song', one: 'song', many: 'songs', unknown: want });
+    if (!p) p = await MinoarcPicker.ask({ kind: 'song', one: K.one, many: K.many, unknown: want });
     project = { id: p.id, name: p.name };
     showProject();
-    const songs = await M.listFiles(project.id, 'song'), id = q.get('song');
+    const songs = await M.listFiles(project.id, 'song');
     const rec = (id && songs.find((f) => f.id === id)) || songs[0];
     if (id && !songs.some((f) => f.id === id)) status(`There is no song ${id} in ${project.name}; opened ${rec ? 'its newest song' : 'a new song'}.`, true);
     if (rec) await loadFile(rec.id);
