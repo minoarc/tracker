@@ -9,7 +9,7 @@ import { fileURLToPath } from 'url';
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const LIBRARY = path.resolve(ROOT, '..', 'library', 'src');
 const FILES = fs.readdirSync(path.join(ROOT, 'lib'));
-const PAGE = ['minoarc-store.js', 'minoarc-picker.js'];     // kept in page/, also copies
+const PAGE = ['minoarc-store.js', 'minoarc-picker.js', 'minoarc-files.js'];     // kept in page/, also copies
 if (!fs.existsSync(LIBRARY)) {
   console.log(`skipped: the shared library is not at ${LIBRARY}, so lib/ and page/ are not compared with it`);
   process.exit(0);
