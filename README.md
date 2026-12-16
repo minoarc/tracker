@@ -21,8 +21,8 @@ A Node project with no dependencies (Node 24.22.1 or later):
 | Path | What it is |
 | --- | --- |
 | `page/` | the page (`index.html`) and its audio thread (`player-worklet.js`) |
-| `lib/` | from minoarc/library: `chunks.mjs`, the Minoarc chunk container and CRC-32, `deflate.mjs`, deflate with zlib and gzip, and `png.mjs`, PNG reading and writing; each a byte-for-byte copy that `test/library.test.mjs` checks against `../library/src` when that folder is there; never edit it here |
-| `src/` | the song library, ES modules: the song commands and the container calls (`format.js`, over `lib/chunks.mjs`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`lib/deflate.mjs`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`), the emulated SM83 (`sm83.js`), Game Boy GBS files and sound (`gb.js`), LHA archives (`lha.js`), the AY-3-8910 / YM2149 with YM files and PT3 modules (`ay.js`), the emulated SPC700 (`spc700.js`), SNES SPC snapshots (`snes.js`); the sound rendered by the engine without speakers, measured, drawn as a spectrogram and written as WAV (`sound.js`), its PNG written by `lib/png.mjs`; the API, one table of tools that open, read, edit, undo and save a song (`api.js`), and its WebMCP registration (`webmcp.js`); `index.js` gathers them as one object |
+| `lib/` | from minoarc/library: `chunks.mjs`, the Minoarc chunk container and CRC-32, `deflate.mjs`, deflate with zlib and gzip, and `png.mjs`, PNG reading and writing, and `webmcp.mjs`, the WebMCP registration and `mcpContent`; each a byte-for-byte copy that `test/library.test.mjs` checks against `../library/src` when that folder is there; never edit it here |
+| `src/` | the song library, ES modules: the song commands and the container calls (`format.js`, over `lib/chunks.mjs`), samples and wavetables (`waves.js`), tracker songs, compiling and reading back (`song.js`), the start state of a position (`chase.js`), ProTracker modules (`mod.js`), Scream Tracker 3, FastTracker 2 and Impulse Tracker modules (`tracked.js`), the General MIDI bank (`wopl.js`), MIDI files (`midi.js`), the emulated 6510 and C64 (`c64.js`), SID tunes (`sid.js`), gzip for `.vgz` (`lib/deflate.mjs`), VGM logs (`vgm.js`) and their other FM chips (`fm.js`), NES tunes and the NES APU (`nes.js`), the emulated SM83 (`sm83.js`), Game Boy GBS files and sound (`gb.js`), LHA archives (`lha.js`), the AY-3-8910 / YM2149 with YM files and PT3 modules (`ay.js`), the emulated SPC700 (`spc700.js`), SNES SPC snapshots (`snes.js`); the sound rendered by the engine without speakers, measured, drawn as a spectrogram and written as WAV (`sound.js`), its PNG written by `lib/png.mjs`; the API, one table of tools that open, read, edit, undo and save a song (`api.js`), and its WebMCP registration (`lib/webmcp.mjs`); `index.js` gathers them as one object |
 | `converters/` | `midi2rsng.js`, `mod2rsng.js`, `sid2rsng.js`, `vgm2rsng.js`, `nsf2rsng.js`, `gbs2rsng.js`, `ym2rsng.js` and `spc2rsng.js`: MIDI files, modules (MOD, S3M, XM, IT), SID tunes, VGM logs, NES tunes, GBS files, YM files, PT3 modules and SPC snapshots to `.rsng` from the command line, on the same library |
 | `mcp/server.js` | the API as a local MCP server (stdio), for Claude Code and other MCP clients |
 | `engine/player.wasm` | the audio engine, prebuilt (see [Licences](#licences)) |
@@ -298,7 +298,10 @@ tab lists them with what they do.
 - **WebMCP**, for browser agents: the page offers the same tools to the first
   of `window.toolManager.registerTool` (the W3C draft),
   `registerTool` on `navigator`, `document` or `window.modelContext`, and
-  `provideContext`; `document.minoarc.voices.webmcp` says which, or `null`.
+  `provideContext`; `document.minoarc.voices.webmcp` says which (`'toolManager'`,
+  `'registerTool'` or `'provideContext'`), or `null`. A tool result is MCP
+  content there, with a spectrogram as an image item, and a failing tool gives
+  its error as a result.
 - **A local MCP server** for Claude Code, on files in one folder:
 
   ```sh

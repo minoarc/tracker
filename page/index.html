@@ -1555,7 +1555,7 @@ $('sg').addEventListener('close', () => $('gridwrap').focus());
 const api = R.buildApi({ session: S, bank, save: pageSave, changed: songChanged, tools: PAGE_TOOLS, engine: soundEngine, saveAudio: downloadAudio });
 document.minoarc ??= {};               // shared with the other Minoarc pages: made only when missing, never replaced
 document.minoarc.voices = api;
-api.webmcp = R.registerWebMcp(api, { window, document, navigator });
+api.webmcp = R.registerWebMcp(api, { window, document, navigator }).form;   // 'toolManager', 'registerTool', 'provideContext' or null
 
 R.chase(song, chased);
 renderAll();
