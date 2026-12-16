@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Tests for the API (src/api.js), WebMCP (src/webmcp.js) and the local MCP
+// Tests for the API (src/api.js), WebMCP (lib/webmcp.mjs) and the local MCP
 // server (mcp/server.js), run by `npm test`, with Node:
 //   1. every tool: what it reads and writes, as plain JSON;
 //   2. bad input: refused with a plain message, and nothing changed;
@@ -207,7 +207,7 @@ const plain = (x) => JSON.stringify(x) === JSON.stringify(JSON.parse(JSON.string
   const got = [];
   const tm = { registerTool: (t, o) => { got.push([t, o]); return Promise.resolve(); } };
   const mc = { registerTool: () => { throw new Error('should not be used'); } };
-  check(R.registerWebMcp(api, { window: { toolManager: tm, modelContext: mc }, navigator: { modelContext: mc } }) === 'toolManager', 'WebMCP: toolManager first');
+  check(R.registerWebMcp(api, { window: { toolManager: tm, modelContext: mc }, navigator: { modelContext: mc } }).form === 'toolManager', 'WebMCP: toolManager first');
   check(got.length === api.tools.length && got.every(([t]) => t.naturalLanguageProperties && t.naturalLanguageProperties.inputSchema && t.naturalLanguageProperties.outputSchema &&
     typeof t.naturalLanguageProperties.annotations.readOnlyHint === 'boolean' && typeof t.execute === 'function' && !('description' in t)), 'WebMCP: the draft\'s shape');
   const song = await got.find(([t]) => t.name === 'getSong')[0].execute({});
@@ -215,14 +215,20 @@ const plain = (x) => JSON.stringify(x) === JSON.stringify(JSON.parse(JSON.string
   for (const [where, scope] of [['navigator', (m) => ({ navigator: { modelContext: m } })], ['document', (m) => ({ document: { modelContext: m } })], ['window', (m) => ({ window: { modelContext: m } })]]) {
     const list = [];
     const used = R.registerWebMcp(api, scope({ registerTool: (t) => list.push(t) }));
-    check(used === 'modelContext' && list.length === api.tools.length && list.every((t) => t.inputSchema && t.description && t.annotations), `WebMCP: registerTool on ${where}.modelContext`);
+    check(used.form === 'registerTool' && list.length === api.tools.length && list.every((t) => t.inputSchema && t.description && t.annotations), `WebMCP: registerTool on ${where}.modelContext`);
   }
   let provided = null;
-  check(R.registerWebMcp(api, { navigator: { modelContext: { provideContext: (c) => { provided = c; } } } }) === 'provideContext' && provided.tools.length === api.tools.length, 'WebMCP: provideContext last');
-  check(R.registerWebMcp(api, {}) === null && R.registerWebMcp(api, { window: {}, document: {}, navigator: {} }) === null, 'WebMCP: none in this browser');
+  check(R.registerWebMcp(api, { navigator: { modelContext: { provideContext: (c) => { provided = c; } } } }).form === 'provideContext' && provided.tools.length === api.tools.length, 'WebMCP: provideContext last');
+  check(R.registerWebMcp(api, {}).form === null && R.registerWebMcp(api, { window: {}, document: {}, navigator: {} }).form === null, 'WebMCP: none in this browser');
   const bad = [];
-  check(R.registerWebMcp(api, { window: { toolManager: { registerTool: (t) => { bad.push(t); return Promise.reject(new Error('no')); } } } }) === 'toolManager', 'WebMCP: a refused tool does not stop the rest');
+  check(R.registerWebMcp(api, { window: { toolManager: { registerTool: (t) => { bad.push(t); return Promise.reject(new Error('no')); } } } }).form === 'toolManager', 'WebMCP: a refused tool does not stop the rest');
   check(bad.length === api.tools.length, 'WebMCP: every tool offered');
+  const mcl = [];
+  R.registerWebMcp(api, { navigator: { modelContext: { registerTool: (t) => mcl.push(t) } } });
+  const info = await mcl.find((t) => t.name === 'getSong').execute({});
+  check(info.content[0].type === 'text' && info.structuredContent.channels === 4 && !info.isError, 'WebMCP: a result as MCP content');
+  const err = await mcl.find((t) => t.name === 'getSong').execute({ nonsense: 1 });
+  check(err.isError === true && err.content[0].text.includes('unknown field'), 'WebMCP: a call that fails gives an error result, not a throw');
 }
 
 // ---------------------------------------------------------------- 6. the MCP server

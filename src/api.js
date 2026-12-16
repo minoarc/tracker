@@ -4,7 +4,7 @@
 //
 //   - the page (page/index.html), as document.minoarc.voices, with the
 //     page's own buttons going through the same session and undo;
-//   - WebMCP in the browser (src/webmcp.js), for browser agents;
+//   - WebMCP in the browser (lib/webmcp.mjs), for browser agents;
 //   - the local MCP server (mcp/server.js), on Node, for Claude Code.
 //
 // A tool is { name, title, description, inputSchema, readOnly, run }.

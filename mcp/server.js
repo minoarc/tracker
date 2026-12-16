@@ -109,12 +109,8 @@ export function makeServer(root) {
       if (method === 'tools/call') {
         if (!api.tools.some((t) => t.name === params.name)) return fail(id, -32602, `Unknown tool: ${params.name}`);
         try {
-          const out = await api.call(params.name, params.arguments || {});
-          if (typeof out.png === 'string') {          // a picture: as an image the client can look at, the rest as text
-            const { png, ...rest } = out;
-            return reply(id, { content: [{ type: 'image', data: png, mimeType: 'image/png' }, { type: 'text', text: JSON.stringify(rest) }], structuredContent: rest, isError: false });
-          }
-          return reply(id, { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out, isError: false });
+          // a picture as an image the client can look at, the rest as text (lib/webmcp.mjs)
+          return reply(id, { ...R.mcpContent(await api.call(params.name, params.arguments || {})), isError: false });
         } catch (e) {
           return reply(id, { content: [{ type: 'text', text: e.message }], isError: true });
         }
