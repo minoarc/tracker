@@ -23,6 +23,7 @@
 //   saveAudio(bytes, opts)  writes a WAV: opts { path, fileName }; returns { fileName, path }
 //   tools              extra tools of the host (play, stop, …), the same shape
 
+import { base64ToBytes, bytesToBase64 } from '../lib/base64.mjs';
 import { CH, COMMAND_NAMES, FILTERS, FX_LETTERS, INST_FIELDS, OP_FIELDS, WAVES, defaultInstruments, getField, noteName, setField } from './format.js';
 import { NO_WAVE, OP_TABLE_SMOOTH, SAMPLE_FORMATS, TABLE_SHAPES, WAVE_SAMPLE, WAVE_TABLE, getU32, newTable, quantizeTable, setTableLength, setU32, shapeTable, waveUsers } from './waves.js';
 import { EXTRA, PATCH_FIELDS, SWEEP_MODES, cellEmpty, decodeExtra, emptyCell, encodeExtra, newPattern, newSong, readSong, setChannels, setRows, writeSong } from './song.js';
@@ -143,28 +144,10 @@ export function readAnySong(buf, name, options = {}) {
   }
 }
 
-// ---------------------------------------------------------------- base64 (no Buffer, no btoa: either side)
+// ---------------------------------------------------------------- base64 (lib/base64.mjs: no Buffer, no btoa, either side)
 
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-export function toBase64(bytes) {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i], b = bytes[i + 1], c = bytes[i + 2], n = a << 16 | (b || 0) << 8 | (c || 0);
-    out += B64[n >> 18 & 63] + B64[n >> 12 & 63] + (i + 1 < bytes.length ? B64[n >> 6 & 63] : '=') + (i + 2 < bytes.length ? B64[n & 63] : '=');
-  }
-  return out;
-}
-export function fromBase64(text) {
-  const s = String(text).replace(/\s+/g, '').replace(/=+$/, '');
-  if (/[^A-Za-z0-9+/]/.test(s) || s.length % 4 === 1) throw new Error('data is not base64.');
-  const out = new Uint8Array(Math.floor(s.length * 3 / 4));
-  let bits = 0, acc = 0, k = 0;
-  for (const ch of s) {
-    acc = acc << 6 | B64.indexOf(ch); bits += 6;
-    if (bits >= 8) { bits -= 8; out[k++] = acc >> bits & 0xFF; }
-  }
-  return out;
-}
+export function toBase64(bytes) { return bytesToBase64(bytes); }
+export function fromBase64(text) { return base64ToBytes(String(text), 'data'); }
 
 // ---------------------------------------------------------------- input checks
 

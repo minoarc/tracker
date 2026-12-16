@@ -132,7 +132,7 @@ const plain = (x) => JSON.stringify(x) === JSON.stringify(JSON.parse(JSON.string
   await refuses(api.setWavetable({ wave: 0 }), /not a wavetable/, 'a wavetable that does not exist');
   await refuses(api.openSong({ data: 'AAAA' }), /Give name/, 'data without a name');
   await refuses(api.openSong({ path: 'x.rsng' }), /cannot open files by path/, 'a path where the host reads no files');
-  await refuses(api.openSong({ name: 'x.bin', data: '!!' }), /not base64/, 'data that is not base64');
+  await refuses(api.openSong({ name: 'x.bin', data: '!!' }), /data is not valid base64/, 'data that is not base64');
   await refuses(api.openSong({ name: 'x.bin', data: R.toBase64(new Uint8Array(40)) }), /not a Minoarc song/, 'a file of no known kind');
   await refuses(api.saveSong({ path: 'out.rsng' }), /cannot write files by path/, 'a save path where the host writes no files');
   check(same(R.writeSong(api.session.song), before) && api.session.undo.length === steps, 'refused calls changed nothing, not even the undo list');
