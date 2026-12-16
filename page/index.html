@@ -280,17 +280,6 @@
   </div>
 </dialog>
 
-<dialog id="newproj">
-  <h3>New project</h3>
-  <p class="sub" id="np-what">A project keeps your songs in this browser, so they are still here when you come back. Give it a name.</p>
-  <form method="dialog" id="np-form">
-    <input id="np-name" maxlength="80" placeholder="My project" style="width:100%" autocomplete="off">
-    <div class="row" style="justify-content:flex-end; margin-top:12px">
-      <button type="submit" id="np-ok" class="add primary">Create project</button>
-    </div>
-  </form>
-</dialog>
-
 <dialog id="songdelete">
   <h3>Delete this song?</h3>
   <p class="sub" id="sd-what"></p>
@@ -324,6 +313,9 @@
 </script>
 <script>
 /*MINOARC_STORE*/
+</script>
+<script>
+/*MINOARC_PICKER*/
 </script>
 <script>
 const WORKLET_SRC = /*WORKLET_SRC*/"";
@@ -1408,31 +1400,13 @@ function showProject() {
   $('projname').innerHTML = `Project <b>${escapeHtml(project.name)}</b>`;
   document.title = `${song.name || S.fileName} · ${project.name} · Minoarc Voices`;
 }
-// The project's name, asked in a dialog that only Create closes.
-function askNewProject(unknown) {
-  $('np-what').textContent = (unknown ? `There is no project ${unknown} in this browser. ` : '') +
-    'A project keeps your songs in this browser, so they are still here when you come back. Give it a name.';
-  return new Promise((resolve) => {
-    const d = $('newproj');
-    let made = null;
-    d.oncancel = (e) => e.preventDefault();
-    d.onclose = () => { if (made) resolve(made); else d.showModal(); };   // a browser may close it on Escape all the same
-    $('np-form').onsubmit = async (e) => {
-      e.preventDefault();
-      try { made = await M.newProject($('np-name').value.trim() || 'My project'); d.close(); }
-      catch (err) { $('np-what').textContent = `Cannot make the project: ${err.message}`; }
-    };
-    $('np-name').value = '';
-    d.showModal(); $('np-name').focus();
-  });
-}
 async function startProjects() {
   try {
     await M.open(() => status('A newer Minoarc page changed the project store: reload this page.', true));
     M.persist();
     const q = new URLSearchParams(location.search), want = q.get('project');
     let p = want ? await M.getProject(want) : null;
-    if (!p) p = await askNewProject(want);
+    if (!p) p = await MinoarcPicker.ask({ kind: 'song', one: 'song', many: 'songs', unknown: want });
     project = { id: p.id, name: p.name };
     showProject();
     const songs = await M.listFiles(project.id, 'song'), id = q.get('song');

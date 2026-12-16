@@ -313,8 +313,8 @@ tab lists them with what they do.
 The page keeps songs in the browser, in **projects** that the Minoarc studio
 shares (`docs/projects.md`, `page/minoarc-store.js`): the address holds
 `?project=…&song=…`, so a reload, a bookmark or a second tab lands on the same
-song, where it was left. With no project in the address the page asks for a
-new project's name. The dropdown beside **Song** switches between the
+song, where it was left. With no project in the address the page lists the
+projects kept in this browser to pick from, or takes a new project's name. The dropdown beside **Song** switches between the
 project's songs or makes a new one; New and Open… add a song to the project;
 Save still writes the `.rsng` to disk. The page tools `listFiles` and
 `switchFile` do the same for agents.
