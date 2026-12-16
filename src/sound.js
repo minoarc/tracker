@@ -5,11 +5,10 @@
 // a spectrogram (PNG) or written as a WAV file. No browser code: the same in
 // the page and in Node, so a browser agent and Claude Code hear alike.
 
-import { crc32 } from '../lib/chunks.mjs';
 import { CH, noteName } from './format.js';
 import { playOrder } from './song.js';
 import { writePlay } from './chase.js';
-import { zlibDeflate } from '../lib/deflate.mjs';
+import { encodePng } from '../lib/png.mjs';
 
 export const SOUND_RATE = 48000;            // the engine's rate (the page's AudioContext runs at it too)
 export const SOUND_MAX_SECONDS = 600;
@@ -263,18 +262,9 @@ function spectroPalette() {
   return pal;
 }
 
-// An 8-bit palette PNG.
+// An 8-bit palette PNG; `palette` is a list of [r, g, b].
 export function palettePng(width, height, indices, palette) {
-  const be = (v) => [v >>> 24, v >>> 16 & 255, v >>> 8 & 255, v & 255];
-  const chunk = (type, data) => {
-    const td = Uint8Array.from([...type].map((c) => c.charCodeAt(0)).concat(Array.from(data)));
-    return [...be(data.length), ...td, ...be(crc32(td))];
-  };
-  const raw = new Uint8Array((width + 1) * height);
-  for (let y = 0; y < height; y++) raw.set(indices.subarray(y * width, (y + 1) * width), y * (width + 1) + 1);   // filter 0 each row
-  const ihdr = [...be(width), ...be(height), 8, 3, 0, 0, 0];
-  return Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, ...chunk('IHDR', ihdr), ...chunk('PLTE', palette.flat()),
-    ...chunk('IDAT', zlibDeflate(raw)), ...chunk('IEND', [])]);
+  return encodePng({ width, height, indices, palette: palette.map(([r, g, b]) => (0xFF000000 | r << 16 | g << 8 | b) >>> 0) });
 }
 
 // A spectrogram of a rendered play: time left to right, frequency upwards on
