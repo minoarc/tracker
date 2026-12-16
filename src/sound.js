@@ -5,7 +5,8 @@
 // a spectrogram (PNG) or written as a WAV file. No browser code: the same in
 // the page and in Node, so a browser agent and Claude Code hear alike.
 
-import { CH, crc32, noteName } from './format.js';
+import { crc32 } from '../lib/chunks.mjs';
+import { CH, noteName } from './format.js';
 import { playOrder } from './song.js';
 import { writePlay } from './chase.js';
 import { zlibDeflate } from './deflate.js';
