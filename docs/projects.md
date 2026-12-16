@@ -1,7 +1,7 @@
 # Minoarc projects in the browser
 
-Status: **draft.** The tracker follows it (minoarc/tracker, branch `projects`). This is the shared contract between the
-Minoarc tracker (https://minoarc.com/tracker/, repo minoarc/tracker) and the
+Status: **draft.** Voices follows it (minoarc/voices, branch `projects`). This is the shared contract between the
+Minoarc Voices (https://minoarc.com/voices/, repo minoarc/voices) and the
 Minoarc studio (https://minoarc.com/studio/, repo minoarc/studio). Both pages
 are served from minoarc.com, so they see the same browser storage, and they
 must read and write it the same way. A change to this file is made in both
@@ -10,19 +10,19 @@ repositories on the same day.
 ## The idea
 
 A **project** is a named folder of work kept in the browser. It holds any
-number of **files**: songs (`.rsng`, made in the tracker) and graphics
-(`.rgfx`, made in the studio), and later other kinds. A project made in the
-tracker shows up in the studio and the other way round.
+number of **files**: songs (`.rsng`, made in Voices) and graphics
+(`.rgfx`, made in the studio), and later other kinds. A project made in
+Voices shows up in the studio and the other way round.
 
 ```
 IndexedDB "minoarc"  (on minoarc.com, shared by every Minoarc page)
 ├── projects   { id, name, created, updated }
 └── files      { id, project, kind, name, fileName, bytes, dirty, view, handle, created, updated }
-                 kind: "song" (.rsng, tracker) | "graphics" (.rgfx, studio) | …
+                 kind: "song" (.rsng, Voices) | "graphics" (.rgfx, studio) | …
 
-https://minoarc.com/tracker/                         → pick or make a project
-https://minoarc.com/tracker/?project=k3x9q2fa        → its newest song
-https://minoarc.com/tracker/?project=k3x9q2fa&song=7mwd4c1z
+https://minoarc.com/voices/                         → pick or make a project
+https://minoarc.com/voices/?project=k3x9q2fa        → its newest song
+https://minoarc.com/voices/?project=k3x9q2fa&song=7mwd4c1z
 https://minoarc.com/studio/?project=k3x9q2fa&graphics=p0v8n6ts
 ```
 
@@ -95,14 +95,14 @@ manager page still to come; the editors only make a new one.
 The address is kept up to date with `history.replaceState`, so a reload, a
 bookmark or a second tab lands in the same place:
 
-- the tracker: `?project=<id>&song=<id>`
+- Voices: `?project=<id>&song=<id>`
 - the studio: `?project=<id>&graphics=<id>`
 
 With a project but no file id, the page opens the project's newest file of its
 kind, or makes a new one when there is none. The project's name is shown in the
 left panel, above the file list.
 
-The tracker's file list: a dropdown right beside the **SONG** header in the
+Voices' file list: a dropdown right beside the **SONG** header in the
 left panel, listing the project's songs by name, with **New song** at the end.
 Choosing one switches to it (the undo history goes with the song it belongs
 to; a switch starts a fresh history). A delete button (red) beside it removes
@@ -123,9 +123,9 @@ Switching files is a page matter, so it is page tools beside `play` and
 
 - `listFiles` → `{ project: { id, name }, files: [{ id, name, fileName, dirty, updated, open }] }`,
   the open project's files of this page's kind, oldest first
-- `switchFile { id }` → `{ id, name }` (tracker: songs; studio: graphics)
+- `switchFile { id }` → `{ id, name }` (Voices: songs; studio: graphics)
 
-In a project, the page's own "new" and "open" tools (the tracker's `newSong`
+In a project, the page's own "new" and "open" tools (Voices' `newSong`
 and `openSong`) add a file to the project; they never replace one.
 Project tools (`listProjects`, `newProject`, …) belong to the project manager.
 
@@ -142,7 +142,7 @@ project; they do not read the browser's database.
 
 ## Code
 
-`page/minoarc-store.js` in the tracker is the store: a classic script that sets
+`page/minoarc-store.js` in Voices is the store: a classic script that sets
 `globalThis.MinoarcStore` (`open`, `newId`, `persist`, `listen`, `tell`,
 projects: `listProjects`, `getProject`, `newProject`, `renameProject`,
 `deleteProject`; files: `listFiles`, `getFile`, `putFile`, `deleteFile`,
