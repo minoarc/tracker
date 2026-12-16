@@ -17,6 +17,7 @@
 
 import { crc32 } from '../lib/chunks.mjs';
 import { adler32, deflate, gunzip, inflateRaw, isGzip, zlibDeflate } from '../lib/deflate.mjs';
+import { decodePng, encodePng, isPng } from '../lib/png.mjs';
 import { CH, COMMAND_NAMES, FILTERS, FX_LETTERS, INSTRUMENT_SIZE, INST_FIELDS, NO_LOOP, OP_FIELDS, WAVES, defaultInstruments, envMs, getField, hex2, makeInstrument, msEnv, noteName, rawName, readContainer, setField, writeContainer } from './format.js';
 import { NO_WAVE, OP_TABLE_SMOOTH, SAMPLE_FORMATS, TABLE_SHAPES, WAVE_SAMPLE, WAVE_TABLE, getU32, newSample, newTable, quantizeTable, sampleFrame, setTableLength, setU32, shapeTable, waveUsers } from './waves.js';
 import { EXTRA, PATCH_FIELDS, SWEEP_MODES, cellEmpty, compileSong, decodeExtra, defaultExtra, emptyCell, encodeExtra, flattenChannel, newPattern, newSong, playOrder, readSong, setChannels, setRows, tickMs, writeSong } from './song.js';
@@ -47,7 +48,7 @@ const RSNG = {
   readSpc, isSpc, readSpcFile, runSpc, Spc700, spcBrr,
   API_TOOLS, API_VERSION, apiSession, buildApi, cellToJson, checkInput, extraToJson, deepCopy, fileKind, fileSongs, fromBase64, giveWave, readAnySong, remember, setOperatorField, toBase64, undoStep,
   registerWebMcp,
-  adler32, deflate, zlibDeflate,
+  adler32, deflate, zlibDeflate, decodePng, encodePng, isPng,
   SOUND_MAX_SECONDS, SOUND_RATE, fft, hzNote, measurePlay, noteStarts, palettePng, pitchAt, renderPlay, soloSong, soundEngine, spectrogramPng, wavBytes,
 };
 export default RSNG;
