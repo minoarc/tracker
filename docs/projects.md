@@ -80,15 +80,24 @@ on any message.
 
 ## The pages
 
-### No project in the address: New project
+### No project in the address: pick or make one
 
-`https://minoarc.com/<page>/` with no `project` shows a **New project** dialog:
-a name and **Create project** (green); it cannot be closed any other way. The
-page makes the project and goes on in it. With an unknown `project` in the
-address, the same dialog says that project is not in this browser.
+`https://minoarc.com/<page>/` with no `project` shows a **Projects** dialog:
+the projects kept in this browser, newest first, each with its count of this
+page's files and the day it last changed, and below them a name and **Create
+project** (green). Picking a project opens it; creating one makes it and goes
+on in it. With no projects in the browser the dialog is **New project**, the
+name and the button only. It cannot be closed any other way. With an unknown
+`project` in the address, the same dialog says that project is not in this
+browser.
 
-Choosing among projects, renaming and deleting them belong to a project
-manager page still to come; the editors only make a new one.
+Every page shows the same dialog: `src/minoarc-picker.js` in minoarc/library,
+`MinoarcPicker.ask({ kind, one, many, unknown })`, which resolves with the
+project picked or made (Voices: `kind: 'song'`, `one: 'song'`, `many: 'songs'`;
+Pixels: `kind: 'graphics'`, `one: 'graphics file'`, `many: 'graphics files'`).
+
+Renaming, deleting, exporting and importing projects belong to the project
+manager, https://minoarc.com/studio/; the editors only pick or make one.
 
 ### In a project
 
