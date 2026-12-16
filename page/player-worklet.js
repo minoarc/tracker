@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The audio thread of the Minoarc tracker (page/index.html): runs
+// The audio thread of Minoarc Voices (page/index.html): runs
 // player.wasm, the console's audio driver and mixer, one block of
 // MINOARC_AUDIO_FRAMES frames at a time, and hands the browser 128 at a time.
 
@@ -41,7 +41,7 @@ class RsngPlayer extends AudioWorkletProcessor {
       this.e.rp_command(m.command);
     } else if (m.type === 'set') {
       this.e.rp_set(m.volume, m.tempo);
-    } else if (m.type === 'note') {                 // the tracker's preview: key a voice by hand
+    } else if (m.type === 'note') {                 // Voices' preview: key a voice by hand
       this.e.rp_note(m.voice, m.instrument, m.note, m.volume, m.on ? 1 : 0);
     }
   }

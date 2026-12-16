@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The tracker's API: one table of tools that open, read, edit, undo and save
+// The Voices API: one table of tools that open, read, edit, undo and save
 // a Minoarc song (.rsng). It has no browser code. Three hosts wrap it:
 //
-//   - the page (page/index.html), as document.minoarc.tracker, with the
+//   - the page (page/index.html), as document.minoarc.voices, with the
 //     page's own buttons going through the same session and undo;
 //   - WebMCP in the browser (src/webmcp.js), for browser agents;
 //   - the local MCP server (mcp/server.js), on Node, for Claude Code.
@@ -39,7 +39,7 @@ import { SOUND_MAX_SECONDS, measurePlay, renderPlay, spectrogramPng, wavBytes } 
 
 export const API_VERSION = '1.0.0';
 export const UNDO_LIMIT = 200;
-// The effects the effect column takes (the tracker writes these; the rest are read only).
+// The effects the effect column takes (Voices writes these; the rest are read only).
 export const FX_WRITABLE = [0, 1, 2, 3, 4, 10, 15];
 // The files openSong takes, by kind.
 export const OPEN_KINDS = ['rsng', 'mod', 's3m', 'xm', 'it', 'mid', 'midi', 'sid', 'vgm', 'vgz', 'nsf', 'nsfe', 'gbs', 'ym', 'pt3', 'spc'];
@@ -126,7 +126,7 @@ export function fileSongs(buf, kind) {
   return { count: t.songs, start: kind === 'nsf' ? t.start : t.first, titles: t.titles || [] };
 }
 
-// Any file the tracker opens, as a song: a Minoarc song read back, or another
+// Any file Voices opens, as a song: a Minoarc song read back, or another
 // kind converted. options: { exact, song (1-based), bank (for MIDI) }.
 export function readAnySong(buf, name, options = {}) {
   const bytes = new Uint8Array(buf), kind = fileKind(bytes, name);
@@ -139,7 +139,7 @@ export function readAnySong(buf, name, options = {}) {
   const read = { mod: readMod, sid: readSid, vgm: readVgm, nsf: readNsf, gbs: readGbs, pt3: readPt3, ym: readYm, spc: readSpc, tracked: readTracked }[kind];
   if (read) return { kind, song: read(buf, opts) };
   try { return { kind: 'rsng', song: readSong(buf, opts) }; } catch (e) {
-    throw new Error(`${name || 'The file'} is not a Minoarc song or a file the tracker can convert (${e.message}).`);
+    throw new Error(`${name || 'The file'} is not a Minoarc song or a file Voices can convert (${e.message}).`);
   }
 }
 

@@ -116,7 +116,7 @@ const plain = (x) => JSON.stringify(x) === JSON.stringify(JSON.parse(JSON.string
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 4, note: 'C-4' }] }), /channel 4 is past/, 'a channel past the end');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, note: 'H-4' }] }), /not a note/, 'a bad note');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, instrument: 256 }] }), /255 or less/, 'an instrument number past 255');
-  await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, effect: 'B' }] }), /effect must be one of/, 'an effect the tracker does not write');
+  await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, effect: 'B' }] }), /effect must be one of/, 'an effect Voices does not write');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, before: [{ command: 'CALL' }] }] }), /command must be one of/, 'a structural command');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, before: [{ command: 'BEND' }] }] }), /cents is missing/, 'a command without its argument');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, before: [{ command: 'BEND', cents: 40000 }] }] }), /-32768 to 32767/, 'an argument out of range');
@@ -263,7 +263,7 @@ const plain = (x) => JSON.stringify(x) === JSON.stringify(JSON.parse(JSON.string
     const call = async (name, args) => (await rpc('tools/call', { name, arguments: args })).result;
     try {
       const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
-      check(init.result.protocolVersion === '2025-06-18' && init.result.capabilities.tools && init.result.serverInfo.name === 'minoarc-tracker', 'MCP: initialize');
+      check(init.result.protocolVersion === '2025-06-18' && init.result.capabilities.tools && init.result.serverInfo.name === 'minoarc-voices', 'MCP: initialize');
       child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
       const list = await rpc('tools/list', {});
       check(list.result.tools.length === R.API_TOOLS.length && list.result.tools.every((t) => t.inputSchema.type === 'object' && typeof t.annotations.readOnlyHint === 'boolean'), 'MCP: tools/list');

@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-// The tracker's API (src/api.js) as a local MCP server, so Claude Code and
+// The Voices API (src/api.js) as a local MCP server, so Claude Code and
 // other MCP clients can open, read, edit and save Minoarc songs:
 //
 //     node mcp/server.js --root <folder>
 //
 // It speaks MCP over stdio (JSON-RPC 2.0, one message a line) and is written
-// by hand: the tracker has no npm packages. It reads and writes files only
+// by hand: Voices has no npm packages. It reads and writes files only
 // inside the --root folder: a path that leads outside it, also through a
 // symbolic link, is refused, and it never writes through a link. It keeps one
 // song open at a time, as the page does. Messages go to stderr, never to
 // stdout, which carries only the protocol.
 //
-// Claude Code: claude mcp add minoarc-tracker -- node /path/to/tracker/mcp/server.js --root /path/to/songs
+// Claude Code: claude mcp add minoarc-voices -- node /path/to/voices/mcp/server.js --root /path/to/songs
 
 import fs from 'fs';
 import path from 'path';
@@ -26,7 +26,7 @@ const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_FILE = 64 * 1024 * 1024;
 const USAGE = 'usage: node mcp/server.js --root <folder>';
 
-const log = (text) => process.stderr.write(`minoarc-tracker: ${text}\n`);
+const log = (text) => process.stderr.write(`minoarc-voices: ${text}\n`);
 
 // The real path of p, which must be the root or inside it.
 function inside(root, p) {
@@ -96,7 +96,7 @@ export function makeServer(root) {
         return reply(id, {
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'minoarc-tracker', title: 'Minoarc tracker', version: api.version },
+          serverInfo: { name: 'minoarc-voices', title: 'Minoarc Voices', version: api.version },
           instructions: 'Edits one Minoarc song (.rsng) at a time. Start with getSong and getReference; open files with openSong { path } and save with saveSong { path }. Paths are relative to the folder the server was started in, and cannot leave it.',
         });
       }

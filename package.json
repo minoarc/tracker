@@ -1,7 +1,7 @@
 {
-  "name": "minoarc-tracker",
+  "name": "minoarc-voices",
   "private": true,
-  "description": "The Minoarc tracker: write, open, play and save Minoarc songs in the browser, with MIDI and tracker-module converters",
+  "description": "Minoarc Voices: write, open, play and save Minoarc songs in the browser, with MIDI and tracker-module converters",
   "license": "GPL-3.0-only",
   "type": "module",
   "engines": { "node": ">=24.22.1" },
