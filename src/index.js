@@ -41,7 +41,8 @@ import { NesApu, NesCpu, isNsf, isNsfe, readNsf, readNsfFile, runNsf } from './n
 import { Spc700 } from './spc700.js';
 import { isSpc, readSpc, readSpcFile, runSpc, spcBrr } from './snes.js';
 import { SOUND_MAX_SECONDS, SOUND_RATE, fft, hzNote, measurePlay, noteStarts, palettePng, pitchAt, renderPlay, soloSong, soundEngine, spectrogramPng, wavBytes } from './sound.js';
-import { API_TOOLS, API_VERSION, apiSession, buildApi, cellToJson, checkInput, extraToJson, deepCopy, fileKind, fileSongs, fromBase64, giveWave, readAnySong, remember, setOperatorField, toBase64, undoStep } from './api.js';
+import { checkInput, makeToolApi, plainJson, schema, toolInfo } from '../lib/tools.mjs';
+import { API_TOOLS, API_VERSION, apiSession, buildApi, cellToJson, extraToJson, deepCopy, fileKind, fileSongs, fromBase64, giveWave, readAnySong, remember, setOperatorField, toBase64, undoStep } from './api.js';
 import { mcpContent, registerWebMcp } from '../lib/webmcp.mjs';
 
 const RSNG = {
@@ -49,6 +50,7 @@ const RSNG = {
   readGbs, isGbs, readGbsFile, runGbs, GbApu, Sm83,
   isLha, lhaExtract, aySong, isYm, readYm, readYmFile, isPt3, readPt3, readPt3File, runPt3,
   readSpc, isSpc, readSpcFile, runSpc, Spc700, spcBrr,
+  makeToolApi, plainJson, schema, toolInfo,
   API_TOOLS, API_VERSION, apiSession, buildApi, cellToJson, checkInput, extraToJson, deepCopy, fileKind, fileSongs, fromBase64, giveWave, readAnySong, remember, setOperatorField, toBase64, undoStep,
   mcpContent, registerWebMcp,
   adler32, deflate, zlibDeflate, decodePng, encodePng, isPng, base64ToBytes, bytesToBase64,
