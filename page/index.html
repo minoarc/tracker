@@ -16,29 +16,17 @@
   h2.songhead { display: flex; align-items: center; gap: 6px; }
   h2.songhead select { flex: 1; min-width: 0; text-transform: none; letter-spacing: 0; font-size: 12.5px; }
   h2.songhead button { padding: 2px 7px; font-size: 12px; text-transform: none; letter-spacing: 0; }
-  .projname { color: var(--dim); font-size: 12px; margin: 0 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .projname:empty { display: none; }
-  .projname + h2 { margin-top: 0; }
-  .projname b { color: var(--text); font-weight: 600; }
   input, select { padding: 3px 6px; }
   input[type=number] { width: 64px; }
-  label.inline { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); font-size: 13px; }
   .main { flex: 1; display: grid; grid-template-columns: 250px minmax(0, 1fr) 290px; min-height: 0; }
   @media (max-width: 1100px) { .main { grid-template-columns: 220px minmax(0, 1fr); } .right { grid-column: 1 / -1; } }
   @media (max-width: 720px) { .main { grid-template-columns: minmax(0, 1fr); } }
   .center { overflow: hidden; }
-  .left { border-right: 1px solid var(--line); }
-  .right { border-left: 1px solid var(--line); }
-  .form { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-items: center; font-size: 13px; }
-  .form label { color: var(--dim); }
   .form input, .form select { width: 100%; }
   .row { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
   .row button { padding: 3px 8px; font-size: 13px; }
   .list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2);
           font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .list li { padding: 1px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .list li:hover { background: var(--beat); }
-  .list li.sel { background: var(--curcell); }
   .list li .loop { color: var(--fx); }
   #gridwrap { height: 100%; overflow: auto; outline: none; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
   #gridwrap:focus { border-color: var(--accent); }
@@ -56,13 +44,7 @@
   #cellinfo { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); margin-top: 8px; min-height: 1.5em; }
   .center { display: flex; flex-direction: column; }
   .center #gridwrap { flex: 1; min-height: 240px; }
-  .help { font-size: 12.5px; color: var(--dim); line-height: 1.5; }
-  .help a { color: var(--inst); }
   .help code, .help kbd { font: 12px ui-monospace, Menlo, monospace; color: var(--text); }
-  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
-  .tabs button { padding: 2px 8px; font-size: 12.5px; white-space: nowrap; }
-  .tabs button.sel { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-  dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
   .xitem { display: grid; grid-template-columns: 118px 112px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 6px 0; border-top: 1px solid var(--line); }
   .xitem .args { display: flex; flex-wrap: wrap; gap: 6px 10px; }
   .xitem .args label { display: inline-flex; gap: 4px; align-items: center; color: var(--dim); font-size: 12.5px; }
@@ -76,13 +58,8 @@
                     background: var(--panel2); touch-action: none; }
   #wavebox canvas.draw { cursor: crosshair; }
   #wavebox select { max-width: 100%; }
-  #help { width: min(900px, calc(100vw - 32px)); }
-  #help .x { position: sticky; top: 0; float: right; margin: -4px -6px 0 8px; width: 30px; height: 30px; padding: 0;
-             font-size: 18px; line-height: 1; border-radius: 50%; background: var(--panel2); z-index: 1; }
-  #help .x:hover { border-color: var(--accent); color: var(--accent); }
   #help dl { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 3px 12px; margin: 4px 0 10px; }
   #help dt { font: 12.5px/1.55 ui-monospace, Menlo, monospace; color: var(--inst); }
-  #help dd { margin: 0; color: var(--text); }
   #help code, #help kbd { font: 12.5px ui-monospace, Menlo, monospace; }
   .algos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin: 8px 0; }
   .algo { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--panel2); cursor: pointer; text-align: left; }
