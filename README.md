@@ -314,8 +314,10 @@ tab lists them with what they do.
 
 ### Projects
 
-The page keeps songs in the browser, in **projects** that the Minoarc studio
-shares (`docs/projects.md`, `lib/minoarc-store.js`): the address holds
+The page keeps songs in the browser, in **projects** that every Minoarc page
+shares (`lib/minoarc-store.js`; minoarc/library's
+[docs/projects.md](https://github.com/minoarc/library/blob/main/docs/projects.md)
+describes them): the address holds
 `?project=…&song=…`, so a reload, a bookmark or a second tab lands on the same
 song, where it was left. With no project in the address the page lists the
 projects kept in this browser to pick from, or takes a new project's name. The dropdown beside **Song** switches between the
