@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // lib/ holds byte-for-byte copies of files from minoarc/library: compared with
-// the library folder beside this repository (../library/src) when it is there.
+// the library folder beside this repository (../library/src, in its core/ and
+// browser/ parts) when it is there.
 // CI has no such folder, so there the check is skipped and says so.
 import fs from 'fs';
 import path from 'path';
@@ -17,8 +18,9 @@ if (!fs.existsSync(LIBRARY)) {
 let failed = 0;
 for (const [dir, list] of [['lib', FILES], ['page', PAGE]])
   for (const f of list) {
-    const same = Buffer.compare(fs.readFileSync(path.join(LIBRARY, f)), fs.readFileSync(path.join(ROOT, dir, f))) === 0;
-    if (!same) { failed++; console.log(`FAIL ${dir}/${f} is not the shared library's file byte for byte`); }
+    const from = ['core', 'browser'].map((part) => path.join(LIBRARY, part, f)).find((p) => fs.existsSync(p));
+    const same = !!from && Buffer.compare(fs.readFileSync(from), fs.readFileSync(path.join(ROOT, dir, f))) === 0;
+    if (!same) { failed++; console.log(`FAIL ${dir}/${f} is not ${from ? 'the shared library\'s file byte for byte' : 'in the library\'s core/ or browser/'}`); }
   }
 console.log(`${FILES.length + PAGE.length - failed}/${FILES.length + PAGE.length} library copies match`);
 if (failed) process.exit(1);
