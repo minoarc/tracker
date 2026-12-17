@@ -1111,7 +1111,7 @@ function showLost(name, lines) {
   $('lost').showModal();
 }
 $('l-ok').onclick = () => $('lost').close();
-// Opening and saving go through MinoarcFiles (page/minoarc-files.js): the browser's dialogs where it
+// Opening and saving go through MinoarcFiles (lib/minoarc-files.js): the browser's dialogs where it
 // has them and they may be used here, else the file input and a download.
 async function openFile() {
   try {
