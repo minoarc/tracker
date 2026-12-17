@@ -10,6 +10,7 @@
     "test": "node test/rsng.test.mjs && node test/api.test.mjs && node test/library.test.mjs",
     "mcp": "node mcp/server.js --root",
     "serve": "node scripts/serve.mjs",
+    "sync-library": "node scripts/sync-library.mjs",
     "midi2rsng": "node converters/midi2rsng.js",
     "mod2rsng": "node converters/mod2rsng.js",
     "sid2rsng": "node converters/sid2rsng.js",
