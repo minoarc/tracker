@@ -252,6 +252,9 @@
 /*MINOARC_FILES*/
 </script>
 <script>
+/*MINOARC_PAGE*/
+</script>
+<script>
 const WORKLET_SRC = /*WORKLET_SRC*/"";
 const WASM_B64 = /*WASM_B64*/"";
 const BANK_B64 = /*BANK_B64*/"";          // the General MIDI instruments (DMXOPL3, banks/dmxopl3/), for MIDI files
@@ -1028,17 +1031,12 @@ HELP_TABS.Scripting = () => `
       with the engine itself, faster than it plays and with no sound, and give back numbers (loudness, pitch and note starts,
       row by row), a picture, or a WAV file. The <b>Spectrogram</b> button shows the order position at the cursor that way.</p>
     <p>The same tools, working on song files, are in the Voices repository as a local MCP server (<code>mcp/server.js</code>).</p>`;
-let helpTab = 'Instruments';
-function renderHelp() {
-  $('h-tabs').innerHTML = Object.keys(HELP_TABS).map((t) => `<button type="button" data-t="${t}" class="${t === helpTab ? 'sel' : ''}">${t}</button>`).join('');
-  $('h-body').innerHTML = HELP_TABS[helpTab]();
-}
-function openHelp(tab) { if (tab) helpTab = tab; renderHelp(); $('help').showModal(); }
+// The help dialog and its tabs (lib/minoarc-page.js).
+const help = MinoarcPage.helpDialog({ tabs: HELP_TABS, first: 'Instruments' });
+const renderHelp = help.render, openHelp = help.open;
 $('helpbtn').onclick = () => openHelp();
 $('insthelp').onclick = (e) => { e.preventDefault(); openHelp('Instruments'); };
-$('h-close').onclick = $('h-x').onclick = () => $('help').close();
 $('help').addEventListener('close', () => $('gridwrap').focus());
-$('h-tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) { helpTab = b.dataset.t; renderHelp(); } };
 $('h-body').onclick = (e) => {
   const b = e.target.closest('.algo'), ins = song.instruments[cur.inst];
   if (!b || !ins) return;
@@ -1325,7 +1323,7 @@ function showProject() {
 }
 async function startProjects() {
   try {
-    await M.open(() => status('A newer Minoarc page changed the project store: reload this page.', true));
+    await M.open(() => status(MinoarcPage.NEWER_STORE, true));
     M.persist();
     const { project: want, file: id } = R.readAddress('song', location.search), K = R.KINDS.song;
     let p = want ? await M.getProject(want) : null;
@@ -1354,14 +1352,16 @@ async function fromOtherTab(m) {
     if (m.type === 'file-deleted') { status('This song was deleted in another tab. Save it to disk to keep it, or it is kept again at your next change.', true); }
     else if (m.type === 'file-changed' && !elsewhere) {
       const rec = await M.getFile(file.id), mine = R.writeSong(song);   // only the cursor moved there: nothing to warn of
-      if (rec && (rec.bytes.length !== mine.length || rec.bytes.some((b, i) => b !== mine[i]))) { elsewhere = true; clearTimeout(keepTimer); $('elsewhere').showModal(); }
+      if (rec && (rec.bytes.length !== mine.length || rec.bytes.some((b, i) => b !== mine[i]))) { elsewhere = true; clearTimeout(keepTimer); elsewhereAsk.show(); }
     }
   }
   renderSongList();
 }
-$('ew-load').onclick = async () => { $('elsewhere').close(); elsewhere = false; try { await loadFile(file.id); status('Loaded the version from the other tab.'); } catch (e) { status(e.message, true); } };
-$('ew-keep').onclick = () => { $('elsewhere').close(); elsewhere = false; keepNow(); status('Kept this version.'); };
-$('elsewhere').oncancel = (e) => e.preventDefault();
+// "Changed in another tab" (lib/minoarc-page.js): load that version, or keep this one.
+const elsewhereAsk = MinoarcPage.elsewhereDialog({
+  onLoad: async () => { elsewhere = false; try { await loadFile(file.id); status('Loaded the version from the other tab.'); } catch (e) { status(e.message, true); } },
+  onKeep: () => { elsewhere = false; keepNow(); status('Kept this version.'); },
+});
 $('songsel').onchange = async (e) => {
   const v = e.target.value;
   e.target.blur();

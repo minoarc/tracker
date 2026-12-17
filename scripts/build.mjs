@@ -42,6 +42,7 @@ function main() {
     ['/*MINOARC_STORE*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-store.js'), 'utf8')],
     ['/*MINOARC_PICKER*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-picker.js'), 'utf8')],
     ['/*MINOARC_FILES*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-files.js'), 'utf8')],
+    ['/*MINOARC_PAGE*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-page.js'), 'utf8')],
     ['/*MINOARC_THEME*/', fs.readFileSync(path.join(ROOT, 'lib', 'minoarc-theme.css'), 'utf8')],
     ['/*BANK_B64*/""', JSON.stringify(fs.readFileSync(BANK).toString('base64'))]]);
   fs.mkdirSync(out, { recursive: true });
