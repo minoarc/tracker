@@ -21,6 +21,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { MINOARC_FAVICON, MINOARC_LOGO_SVG } from '../lib/brand.mjs';
 import { bundle as joinModules, fillPage } from '../lib/build-tools.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));   // scripts/ is one below the root
@@ -36,6 +37,7 @@ function main() {
   const out = process.argv[3] || path.join(ROOT, 'dist');
   if (!fs.existsSync(wasm)) throw new Error(`${wasm} is missing`);
   const html = page('page/index.html', [
+    ['<!--MINOARC_FAVICON-->', MINOARC_FAVICON, 'html'], ['<!--MINOARC_LOGO-->', MINOARC_LOGO_SVG, 'html'],
     ['/*WORKLET_SRC*/""', JSON.stringify(fs.readFileSync(path.join(ROOT, 'page', 'player-worklet.js'), 'utf8'))],
     ['/*WASM_B64*/""', JSON.stringify(fs.readFileSync(wasm).toString('base64'))],
     ['/*RSNG_JS*/', bundle()],
