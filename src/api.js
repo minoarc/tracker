@@ -37,6 +37,7 @@ import { isVgm, readVgm } from './vgm.js';
 import { isNsf, isNsfe, readNsf, readNsfFile } from './nes.js';
 import { isSpc, readSpc } from './snes.js';
 import { SOUND_MAX_SECONDS, measurePlay, renderPlay, spectrogramPng, wavBytes } from './sound.js';
+import { makeToolApi } from '../lib/tools.mjs';
 
 export const API_VERSION = '1.0.0';
 export const UNDO_LIMIT = 200;
@@ -148,48 +149,6 @@ export function readAnySong(buf, name, options = {}) {
 
 export function toBase64(bytes) { return bytesToBase64(bytes); }
 export function fromBase64(text) { return base64ToBytes(String(text), 'data'); }
-
-// ---------------------------------------------------------------- input checks
-
-// Checks a value against the part of JSON Schema the tools use: type,
-// properties, required, additionalProperties: false, items, minItems,
-// maxItems, enum, minimum, maximum, oneOf. Throws with a plain message.
-export function checkInput(schema, value, where = 'input') {
-  if (schema.oneOf) {
-    const errors = [];
-    for (const s of schema.oneOf) { try { checkInput(s, value, where); return; } catch (e) { errors.push([s, e.message]); } }
-    // the message of the choice of the value's own type says what is wrong with it
-    const own = errors.find(([s]) => s.type && [].concat(s.type).some((x) => x === typeof value || (x === 'integer' && typeof value === 'number')));
-    throw new Error((own || errors[errors.length - 1])[1]);
-  }
-  const types = [].concat(schema.type || []);
-  const typeOf = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
-  const t = typeOf(value);
-  if (types.length && !types.some((x) => x === t || (x === 'number' && t === 'integer')))
-    throw new Error(`${where} must be ${types.map((x) => (x === 'integer' ? 'a whole number' : x === 'object' ? 'an object' : x === 'array' ? 'a list' : x === 'null' ? 'null' : 'a ' + x)).join(' or ')}.`);
-  if (schema.enum && !schema.enum.includes(value)) throw new Error(`${where} must be one of: ${schema.enum.join(', ')}.`);
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new Error(`${where} must be a finite number.`);
-    if (schema.minimum !== undefined && value < schema.minimum) throw new Error(`${where} must be ${schema.minimum} or more.`);
-    if (schema.maximum !== undefined && value > schema.maximum) throw new Error(`${where} must be ${schema.maximum} or less.`);
-  }
-  if (typeof value === 'string' && schema.maxLength !== undefined && value.length > schema.maxLength)
-    throw new Error(`${where} must be at most ${schema.maxLength} characters.`);
-  if (t === 'array') {
-    if (schema.minItems !== undefined && value.length < schema.minItems) throw new Error(`${where} must have at least ${schema.minItems} item${schema.minItems === 1 ? '' : 's'}.`);
-    if (schema.maxItems !== undefined && value.length > schema.maxItems) throw new Error(`${where} must have at most ${schema.maxItems} items.`);
-    if (schema.items) value.forEach((v, i) => checkInput(schema.items, v, `${where}[${i}]`));
-  }
-  if (t === 'object') {
-    const props = schema.properties || {};
-    for (const k of schema.required || []) if (value[k] === undefined) throw new Error(`${where}.${k} is missing.`);
-    for (const [k, v] of Object.entries(value)) {
-      if (v === undefined) continue;
-      if (props[k]) checkInput(props[k], v, `${where}.${k}`);
-      else if (schema.additionalProperties === false) throw new Error(`${where} has an unknown field "${k}".`);
-    }
-  }
-}
 
 // ---------------------------------------------------------------- notes, cells and extra commands as JSON
 
@@ -816,34 +775,18 @@ export const API_TOOLS = [
 
 // ---------------------------------------------------------------- the API object
 
-// Everything as JSON (typed arrays as lists), so no host gets anything but plain data.
-const plainJson = (x) => JSON.parse(JSON.stringify(x, (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v)));
-
+// The API over the tool table (lib/tools.mjs: input checks, plain JSON results).
+// host.tools adds tools; host.changed({ tool }) is told after every tool that changes the song.
 export function buildApi(host = {}) {
   const session = host.session || apiSession();
   const table = API_TOOLS.concat(host.tools || []);
-  const names = new Set();
-  for (const t of table) {
-    if (!/^[a-z][A-Za-z0-9]*$/.test(t.name)) throw new Error(`Tool name ${t.name} is not camelCase ASCII.`);
-    if (names.has(t.name)) throw new Error(`Tool ${t.name} is defined twice.`);
-    names.add(t.name);
-  }
   const ctx = { session, host };
-  const api = {
+  const api = makeToolApi({
+    tools: table.map((t) => ({ ...t, run: (input) => t.run(ctx, input) })),
     version: API_VERSION,
-    webmcp: null,
-    tools: table.map(({ name, title, description, inputSchema, readOnly }) => ({ name, title, description, inputSchema, readOnly })),
-    async call(name, input = {}) {
-      const tool = table.find((t) => t.name === name);
-      if (!tool) throw new Error(`There is no tool ${name}.`);
-      if (input === null || input === undefined) input = {};
-      checkInput(tool.inputSchema, input);
-      const out = await tool.run(ctx, input);
-      if (!tool.readOnly && host.changed) host.changed({ tool: name });
-      return plainJson(out === undefined ? {} : out);
-    },
-  };
-  for (const t of table) api[t.name] = (input) => api.call(t.name, input);
+    async transaction(name, run) { const out = await run(); if (host.changed) host.changed({ tool: name }); return out; },
+  });
+  api.webmcp = null;
   Object.defineProperty(api, 'session', { value: session, enumerable: false });   // for the host, not part of the shape
   return api;
 }

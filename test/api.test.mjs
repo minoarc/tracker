@@ -107,15 +107,15 @@ const plain = (x) => JSON.stringify(x) === JSON.stringify(JSON.parse(JSON.string
   const api = R.buildApi();
   await api.setCells({ pattern: 0, cells: [{ row: 0, channel: 0, note: 'C-4' }] });
   const before = R.writeSong(api.session.song), steps = api.session.undo.length;
-  await refuses(api.call('nope', {}), /no tool nope/, 'an unknown tool');
+  await refuses(api.call('nope', {}), /There is no tool "nope"/, 'an unknown tool');
   await refuses(api.getPattern({ pattern: 'x' }), /pattern must be a whole number/, 'a string for a number');
   await refuses(api.getPattern({ pattern: 3 }), /no pattern 3/, 'a pattern that does not exist');
-  await refuses(api.getPattern({ pattern: 0, rows: 3 }), /unknown field "rows"/, 'an unknown field');
-  await refuses(api.setCells({ pattern: 0 }), /cells is missing/, 'a missing field');
+  await refuses(api.getPattern({ pattern: 0, rows: 3 }), /has no field "rows"/, 'an unknown field');
+  await refuses(api.setCells({ pattern: 0 }), /cells is required/, 'a missing field');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, note: 'D-4' }, { row: 64, channel: 0, note: 'C-4' }] }), /row 64 is past the end/, 'a row past the end');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 4, note: 'C-4' }] }), /channel 4 is past/, 'a channel past the end');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, note: 'H-4' }] }), /not a note/, 'a bad note');
-  await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, instrument: 256 }] }), /255 or less/, 'an instrument number past 255');
+  await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, instrument: 256 }] }), /must be from 0 to 255, not 256/, 'an instrument number past 255');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, effect: 'B' }] }), /effect must be one of/, 'an effect Voices does not write');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, before: [{ command: 'CALL' }] }] }), /command must be one of/, 'a structural command');
   await refuses(api.setCells({ pattern: 0, cells: [{ row: 1, channel: 0, before: [{ command: 'BEND' }] }] }), /cents is missing/, 'a command without its argument');
@@ -124,7 +124,7 @@ const plain = (x) => JSON.stringify(x) === JSON.stringify(JSON.parse(JSON.string
   await refuses(api.setOrder({ order: [0], loop: 2 }), /past the end of the order/, 'a loop past the order');
   await refuses(api.setSongInfo({}), /at least one field/, 'nothing to change');
   await refuses(api.setSongInfo({ date: '15.12.2026' }), /YYYY-MM-DD/, 'a bad date');
-  await refuses(api.setSongInfo({ channels: 17 }), /16 or less/, 'too many channels');
+  await refuses(api.setSongInfo({ channels: 17 }), /must be from 1 to 16, not 17/, 'too many channels');
   await refuses(api.setInstrument({ instrument: 0, fields: { colour: 3 } }), /not an instrument field/, 'an unknown instrument field');
   await refuses(api.setInstrument({ instrument: 0, operators: [{ wave: 'organ' }] }), /must be one of: sine/, 'an unknown wave');
   await refuses(api.setInstrument({ instrument: 0, operators: [{ waveNumber: 0 }] }), /not a wave of this song/, 'a wave that does not exist');
@@ -228,7 +228,7 @@ const plain = (x) => JSON.stringify(x) === JSON.stringify(JSON.parse(JSON.string
   const info = await mcl.find((t) => t.name === 'getSong').execute({});
   check(info.content[0].type === 'text' && info.structuredContent.channels === 4 && !info.isError, 'WebMCP: a result as MCP content');
   const err = await mcl.find((t) => t.name === 'getSong').execute({ nonsense: 1 });
-  check(err.isError === true && err.content[0].text.includes('unknown field'), 'WebMCP: a call that fails gives an error result, not a throw');
+  check(err.isError === true && err.content[0].text.includes('has no field'), 'WebMCP: a call that fails gives an error result, not a throw');
 }
 
 // ---------------------------------------------------------------- 6. the MCP server
