@@ -20,27 +20,15 @@
 
 import fs from 'fs';
 import R from '../src/index.js';
+import { parseArgs, positive, TEXT_OPTIONS } from '../lib/cli.mjs';
 
 const USAGE = 'usage: node converters/gbs2rsng.js music.gbs [-o music.rsng] [--song N] [--seconds S] [--exact]\n' +
   '       [--name TEXT] [--auth TEXT] [--licn TEXT] [--desc TEXT]';
 
 function main(argv) {
-  const opt = {};
-  let input = null;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i], val = () => { if (i + 1 >= argv.length) die(`${a} needs a value`); return argv[++i]; };
-    const num = () => { const v = Number(val()); if (!(v > 0)) die(`${a} needs a number above 0`); return v; };
-    if (a === '-h' || a === '--help') { console.log(USAGE); return; }
-    else if (a === '-o' || a === '--output') opt.output = val();
-    else if (['--name', '--auth', '--licn', '--desc'].includes(a)) opt[a.slice(2)] = val();
-    else if (a === '--song') opt.song = Math.round(num());
-    else if (a === '--seconds') opt.seconds = num();
-    else if (a === '--exact') opt.exact = true;
-    else if (a.startsWith('-')) die(`unknown option ${a}\n${USAGE}`);
-    else if (input === null) input = a;
-    else die(USAGE);
-  }
-  if (input === null) die(USAGE);
+  const args = parseArgs(argv, { usage: USAGE, options: { ...TEXT_OPTIONS, '--song': (v, o, a) => Math.round(positive(v, o, a)), '--seconds': positive, '--exact': 'flag' } });
+  if (args.help) { console.log(USAGE); return; }
+  const { input, opt } = args;
   const b = fs.readFileSync(input);
   const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
   if (!R.isGbs(new Uint8Array(ab))) die(`${input}: not a GBS file`);

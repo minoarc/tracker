@@ -18,25 +18,15 @@
 
 import fs from 'fs';
 import R from '../src/index.js';
+import { parseArgs, positive, TEXT_OPTIONS } from '../lib/cli.mjs';
 
 const USAGE = 'usage: node converters/ym2rsng.js tune.ym|tune.pt3 [-o tune.rsng] [--seconds S] [--exact]\n' +
   '       [--name TEXT] [--auth TEXT] [--licn TEXT] [--desc TEXT]';
 
 function main(argv) {
-  const opt = {};
-  let input = null;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i], val = () => { if (i + 1 >= argv.length) die(`${a} needs a value`); return argv[++i]; };
-    if (a === '-h' || a === '--help') { console.log(USAGE); return; }
-    else if (a === '-o' || a === '--output') opt.output = val();
-    else if (['--name', '--auth', '--licn', '--desc'].includes(a)) opt[a.slice(2)] = val();
-    else if (a === '--seconds') { const v = Number(val()); if (!(v > 0)) die(`${a} needs a number above 0`); opt.seconds = v; }
-    else if (a === '--exact') opt.exact = true;
-    else if (a.startsWith('-')) die(`unknown option ${a}\n${USAGE}`);
-    else if (input === null) input = a;
-    else die(USAGE);
-  }
-  if (input === null) die(USAGE);
+  const args = parseArgs(argv, { usage: USAGE, options: { ...TEXT_OPTIONS, '--seconds': positive, '--exact': 'flag' } });
+  if (args.help) { console.log(USAGE); return; }
+  const { input, opt } = args;
   const b = fs.readFileSync(input), bytes = new Uint8Array(b.buffer, b.byteOffset, b.length);
   const options = { exact: !!opt.exact, seconds: opt.seconds };
   const song = R.isPt3(bytes) ? R.readPt3(bytes, options) : R.isYm(bytes) ? R.readYm(bytes, options)
