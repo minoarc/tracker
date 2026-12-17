@@ -91,7 +91,7 @@ name and the button only. It cannot be closed any other way. With an unknown
 `project` in the address, the same dialog says that project is not in this
 browser.
 
-Every page shows the same dialog: `src/minoarc-picker.js` in minoarc/library,
+Every page shows the same dialog: `browser/minoarc-picker.js` in minoarc/library,
 `MinoarcPicker.ask({ kind, one, many, unknown })`, which resolves with the
 project picked or made (Voices: `kind: 'song'`, `one: 'song'`, `many: 'songs'`;
 Pixels: `kind: 'graphics'`, `one: 'graphics file'`, `many: 'graphics files'`).
@@ -151,7 +151,7 @@ project; they do not read the browser's database.
 
 ## Code
 
-`page/minoarc-store.js` in Voices is the store: a classic script that sets
+`browser/minoarc-store.js` in minoarc/library is the store: a classic script that sets
 `globalThis.MinoarcStore` (`open`, `newId`, `persist`, `listen`, `tell`,
 projects: `listProjects`, `getProject`, `newProject`, `renameProject`,
 `deleteProject`; files: `listFiles`, `getFile`, `putFile`, `deleteFile`,
