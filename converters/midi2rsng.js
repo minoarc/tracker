@@ -37,6 +37,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import R from '../src/index.js';
+import { parseArgs, TEXT_OPTIONS } from '../lib/cli.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -45,27 +46,18 @@ const USAGE = 'usage: node converters/midi2rsng.js tune.mid [-o tune.rsng] [--na
   '       [--licn TEXT] [--desc TEXT] [--tver TEXT] [--loop] [--exact] [--patch TRACK=PROGRAM ...] [--drop TRACK ...] [--list]';
 
 function main(argv) {
-  const opt = { patch: {}, drop: [] };
-  let input = null;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i], val = () => { if (i + 1 >= argv.length) die(`${a} needs a value`); return argv[++i]; };
-    if (a === '-h' || a === '--help') { console.log(USAGE); return; }
-    else if (a === '-o' || a === '--output') opt.output = val();
-    else if (['--name', '--auth', '--licn', '--desc', '--tver'].includes(a)) opt[a.slice(2)] = val();
-    else if (a === '--loop') opt.loop = true;
-    else if (a === '--exact') opt.exact = true;
-    else if (a === '--list') opt.list = true;
-    else if (a === '--patch') {
-      const [k, v] = val().split('=');
-      if (!/^\d+$/.test(k) || !(v === 'drums' || (/^\d+$/.test(v) && +v < 128)))
-        die('--patch: expected TRACK=PROGRAM (0-127, General MIDI) or TRACK=drums');
-      opt.patch[+k] = v === 'drums' ? v : +v;
-    } else if (a === '--drop') opt.drop.push(+val());
-    else if (a.startsWith('-')) die(`unknown option ${a}\n${USAGE}`);
-    else if (input === null) input = a;
-    else die(USAGE);
-  }
-  if (input === null) die(USAGE);
+  const args = parseArgs(argv, { usage: USAGE, defaults: { patch: {}, drop: [] }, options: {
+    ...TEXT_OPTIONS, '--tver': 'text', '--loop': 'flag', '--exact': 'flag', '--list': 'flag',
+    '--patch': (v, o) => {
+      const [k, p] = v.split('=');
+      if (!/^\d+$/.test(k) || !(p === 'drums' || (/^\d+$/.test(p) && +p < 128)))
+        throw new Error('--patch: expected TRACK=PROGRAM (0-127, General MIDI) or TRACK=drums');
+      o.patch[+k] = p === 'drums' ? p : +p;
+    },
+    '--drop': (v, o) => { o.drop.push(+v); },
+  } });
+  if (args.help) { console.log(USAGE); return; }
+  const { input, opt } = args;
   const ab = (f) => { const b = fs.readFileSync(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
   const bank = R.gmBank(ab(BANK)), mid = ab(input);
   const m = R.midiChannels(mid, bank, opt);
