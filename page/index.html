@@ -275,7 +275,7 @@ const S = R.apiSession();
 let song = S.song;
 const cur = { order: 0, row: 0, ch: 0, col: 0, inst: 0, op: 1 };
 let instDirty = true, fileHandle = null, clip = null, saveAsNext = false;
-// The project and song kept in this browser (the shared store, docs/projects.md):
+// The project and song kept in this browser (the shared store, docs/projects.md of minoarc/library):
 // project { id, name }; file: the song's record in the store, without its bytes;
 // known: the song's file name, unsaved mark and file handle as of the last change.
 const M = MinoarcStore;
